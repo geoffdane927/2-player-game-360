@@ -106,13 +106,18 @@ static int g_editorX=1, g_editorY=1;
 static int g_customMapReady=0;
 static char g_customMap[MAP_H][MAP_W+1];
 
-enum { WEAPON_SHOTGUN=0, WEAPON_AR=1, WEAPON_SNIPER=2 };
+enum { WEAPON_PISTOL=0, WEAPON_SHOTGUN=1, WEAPON_AR=2, WEAPON_SNIPER=3 };
 struct Player {
  float x,y,angle;
  int hp, weapon, ammo, reserve;
  int mode, ready, alive;
  DWORD nextShot, respawnAt, reloadAt;
  int reloading;
+ int draftPending,cardChoice,cardOptions[3],cardCount;
+ int mineLayer,wobblyAim,armor,vampire,piercing,regen,knockback,burst,explosive,shield,lifeSteal;
+ int magBonus,extraLife,freeze,homing,deathBomb,rapidReload,scavenger;
+ float damageMult,moveMult,fireMult;
+ DWORD lastRegen;
 };
 struct Pad {
  XINPUT_STATE state;
@@ -121,6 +126,9 @@ struct Pad {
 static Player g_p[2];
 static Pad g_pad[2];
 static DWORD g_lastTick=0;
+struct Mine { float x,y; int owner,damage,active; DWORD born; };
+static Mine g_mines[24];
+static DWORD g_rng=0x51f15e3d;
 
 struct Vtx { float x,y,z,w; float r,g,b,a; };
 static void Rect(float x,float y,float w,float h,DWORD c) {
@@ -180,14 +188,16 @@ static void ResetPlayer(int n) {
  p->x=(n==0)?1.5f:14.5f;
  p->y=(n==0)?1.5f:14.5f;
  p->angle=(n==0)?0.65f:-2.5f;
- p->hp=100; p->alive=1; p->ammo=(p->weapon==WEAPON_SHOTGUN)?8:((p->weapon==WEAPON_AR)?30:5);
- p->reserve=(p->weapon==WEAPON_SHOTGUN)?32:((p->weapon==WEAPON_AR)?120:20);
+ p->hp=100; p->alive=1; p->ammo=5+p->magBonus; p->reserve=999;
  p->reloading=0; p->reloadAt=0; p->nextShot=0;
+ p->draftPending=0; p->cardChoice=0; p->cardCount=0; p->lastRegen=GetTickCount();
 }
 static void InitGame() {
  int i;
  for(i=0;i<2;i++) {
-  g_p[i].weapon=WEAPON_AR; g_p[i].mode=0; g_p[i].ready=0;
+  ZeroMemory(&g_p[i],sizeof(Player));
+  g_p[i].weapon=WEAPON_PISTOL; g_p[i].mode=0; g_p[i].ready=0;
+  g_p[i].damageMult=1.0f; g_p[i].moveMult=1.0f; g_p[i].fireMult=1.0f;
   ResetPlayer(i);
  }
  g_state=STATE_MAIN_MENU; g_menuChoice=0; g_mapChoice=0;
@@ -217,17 +227,17 @@ static void CycleWeapon(Player* p,int dir) {
  p->reserve=(p->weapon==WEAPON_SHOTGUN)?32:((p->weapon==WEAPON_AR)?120:20);
  p->reloading=0;
 }
-static int WeaponMag(int w) { return w==WEAPON_SHOTGUN?8:(w==WEAPON_AR?30:5); }
-static DWORD WeaponDelay(int w) { return w==WEAPON_SHOTGUN?700:(w==WEAPON_AR?125:950); }
+static int WeaponMag(int w) { return 5; }
+static DWORD WeaponDelay(int w) { return (DWORD)(420.0f); }
 static void StartReload(Player* p,DWORD now) {
  if(!p->reloading && p->ammo<WeaponMag(p->weapon) && p->reserve>0) {
   p->reloading=1;
-  p->reloadAt=now+(p->weapon==WEAPON_SHOTGUN?1050:(p->weapon==WEAPON_AR?1350:1700));
+  p->reloadAt=now+(p->rapidReload?650:1100);
  }
 }
 static void UpdateReload(Player* p,DWORD now) {
  if(p->reloading && (LONG)(now-p->reloadAt)>=0) {
-  int need=WeaponMag(p->weapon)-p->ammo;
+  int need=WeaponMag(p->weapon)+p->magBonus-p->ammo;
   if(need>p->reserve)need=p->reserve;
   p->ammo+=need; p->reserve-=need; p->reloading=0;
  }
@@ -256,34 +266,118 @@ static int CanSee(Player* a,Player* b) {
  float wall=RayDistance(a->x,a->y,atan2f(dy,dx),NULL);
  return d<wall+0.02f;
 }
+static unsigned int RandNext() { g_rng^=g_rng<<13; g_rng^=g_rng>>17; g_rng^=g_rng<<5; return g_rng; }
+static const char* g_cardNames[24]={
+ "MINE LAYER","WOBBLY SIGHTS","GLASS CANNON","SPEED DEMON","HEAVY CALIBER","QUICKDRAW",
+ "EXTENDED MAG","VITALITY","KEVLAR","VAMPIRE","WALL PIERCER","FROST SHOT",
+ "KNOCKBACK","REGENERATOR","BURST FIRE","BLAST MINE","ENERGY SHIELD","LAST STAND",
+ "HOMING ROUND","DEATH BOMB","RAPID RELOAD","SCAVENGER","DOUBLE TROUBLE","ADRENALINE"
+};
+static const char* g_cardDesc[24]={
+ "HALF BULLET DAMAGE; SHOT PLANTS A VISIBLE MINE", "AIM WANDERS 30 DEGREES; DEAL DOUBLE DAMAGE",
+ "DEAL 2X DAMAGE; MAX HEALTH FALLS TO 65", "MOVE 45 PERCENT FASTER", "DEAL 50 PERCENT MORE DAMAGE",
+ "FIRE 35 PERCENT FASTER", "MAGAZINE HOLDS 8 SHOTS", "MAX HEALTH INCREASES TO 150",
+ "TAKE HALF DAMAGE", "HEAL FOR 20 PERCENT OF DAMAGE DEALT", "BULLETS PASS THROUGH WALLS",
+ "HITS SLOW THE ENEMY", "HITS SHOVE THE ENEMY BACK", "REGENERATE 3 HEALTH EACH SECOND",
+ "EACH SHOT FIRES A QUICK FOLLOWUP", "MINES HAVE A LARGER BLAST", "BLOCK THE NEXT HIT AFTER RESPAWN",
+ "SURVIVE ONE LETHAL HIT PER LIFE", "BULLETS CURVE TOWARD THE ENEMY", "DROP A MINE WHEN YOU DIE",
+ "RELOAD INSTANTLY", "KILLS REFILL YOUR MAGAZINE", "BULLETS DEAL 25 PERCENT EXTRA DAMAGE",
+ "MOVING QUICKLY BUILDS BONUS DAMAGE"
+};
+static void MakeDraft(Player* p) {
+ int i,j;
+ p->cardCount=3; p->cardChoice=0;
+ for(i=0;i<3;i++) {
+  int id;
+  do { id=(int)(RandNext()%24); for(j=0;j<i;j++)if(p->cardOptions[j]==id)break; } while(j<i);
+  p->cardOptions[i]=id;
+ }
+ p->draftPending=1;
+}
+static void ApplyCard(Player* p,int id) {
+ switch(id) {
+ case 0:p->mineLayer=1;break;
+ case 1:p->wobblyAim=1;p->damageMult*=2.0f;break;
+ case 2:p->damageMult*=2.0f;p->hp=65;break;
+ case 3:p->moveMult*=1.45f;break;
+ case 4:p->damageMult*=1.5f;break;
+ case 5:p->fireMult*=1.55f;break;
+ case 6:p->magBonus+=3;p->ammo+=3;break;
+ case 7:p->extraLife=1;p->hp+=50;if(p->hp>150)p->hp=150;break;
+ case 8:p->armor=1;break;
+ case 9:p->vampire=1;break;
+ case 10:p->piercing=1;break;
+ case 11:p->freeze=1;break;
+ case 12:p->knockback=1;break;
+ case 13:p->regen=1;break;
+ case 14:p->burst=1;break;
+ case 15:p->explosive=1;break;
+ case 16:p->shield=1;break;
+ case 17:p->extraLife=1;break;
+ case 18:p->homing=1;break;
+ case 19:p->deathBomb=1;break;
+ case 20:p->rapidReload=1;break;
+ case 21:p->scavenger=1;break;
+ case 22:p->damageMult*=1.25f;p->burst=1;break;
+ case 23:p->moveMult*=1.2f;p->damageMult*=1.2f;break;
+ }
+ p->draftPending=0;
+ p->alive=1;
+ p->hp+=0; if(p->hp<=0)p->hp=100;
+ p->x=(p==&g_p[0])?1.5f:14.5f; p->y=(p==&g_p[0])?1.5f:14.5f;
+ p->ammo=WeaponMag(p->weapon)+p->magBonus; p->reloading=0; p->nextShot=0;
+ if(p->shield)p->shield=2;
+}
 static void Damage(Player* p,int amount,DWORD now) {
+ if(p->shield>0) { p->shield=0; return; }
+ if(p->armor)amount=(amount+1)/2;
  p->hp-=amount;
  if(p->hp<=0) {
-  p->hp=0; p->alive=0; p->respawnAt=now+2300;
+  if(p->extraLife) { p->extraLife=0; p->hp=1; return; }
+  p->hp=0; p->alive=0;
+  if(p->deathBomb) {
+   int i; for(i=0;i<24;i++)if(g_mines[i].active && g_mines[i].owner==(int)(p-&g_p[0])) { g_mines[i].active=0; }
+   for(i=0;i<24;i++)if(!g_mines[i].active) { g_mines[i].x=p->x;g_mines[i].y=p->y;g_mines[i].owner=(int)(p-&g_p[0]);g_mines[i].damage=45;g_mines[i].active=1;g_mines[i].born=now;break; }
+  }
+  MakeDraft(p);
  }
 }
 static void Shoot(int n,DWORD now) {
  Player* p=&g_p[n]; Player* enemy=&g_p[1-n];
- if(!p->alive||p->reloading||(LONG)(now-p->nextShot)<0)return;
+ if(!p->alive||p->draftPending||p->reloading||(LONG)(now-p->nextShot)<0)return;
  if(p->ammo<=0){StartReload(p,now);return;}
  p->ammo--;
- p->nextShot=now+WeaponDelay(p->weapon);
+ p->nextShot=now+(DWORD)(WeaponDelay(p->weapon)/p->fireMult);
  if(!enemy->alive)return;
  float dx=enemy->x-p->x,dy=enemy->y-p->y;
  float dist=sqrtf(dx*dx+dy*dy);
  float target=atan2f(dy,dx);
- float diff=fabsf(NormAngle(target-p->angle));
- float wall=RayDistance(p->x,p->y,target,NULL);
- if(dist>=wall || diff>0.12f+(p->weapon==WEAPON_SHOTGUN?0.22f:0.0f))return;
- if(p->weapon==WEAPON_SHOTGUN) {
-  if(dist<5.0f)Damage(enemy,55,now);
-  else if(dist<8.0f)Damage(enemy,25,now);
- } else if(p->weapon==WEAPON_SNIPER) {
-  if(diff<0.065f)Damage(enemy,100,now);
- } else {
-  if(dist<12.0f)Damage(enemy,27,now);
-  else Damage(enemy,15,now);
+ float aim=p->angle;
+ if(p->wobblyAim)aim=NormAngle(aim+sinf((float)now*0.012f+(float)(p-&g_p[0])*2.3f)*0.523599f);
+ float diff=fabsf(NormAngle(target-aim));
+ float wall=RayDistance(p->x,p->y,aim,NULL);
+ int hit=(dist<wall && diff<0.10f);
+ if(p->piercing && diff<0.10f)hit=1;
+ if(hit) {
+  int damage=(int)(20.0f*p->damageMult);
+  if(p->mineLayer)damage=(damage+1)/2;
+  if(p->homing)damage=(int)(damage*1.15f);
+  Damage(enemy,damage,now);
+  if(p->vampire)p->hp+=damage/5;
+  if(p->freeze)enemy->freeze=1;
+  if(p->knockback) { enemy->x+=cosf(target)*0.35f;enemy->y+=sinf(target)*0.35f; }
+  if(p->scavenger)p->ammo=WeaponMag(p->weapon)+p->magBonus;
  }
+ if(p->mineLayer || p->explosive) {
+  int i; float place=dist<5.0f?dist:5.0f;
+  if(place<0.8f)place=0.8f;
+  for(i=0;i<24;i++)if(!g_mines[i].active) {
+   g_mines[i].x=p->x+cosf(aim)*place;g_mines[i].y=p->y+sinf(aim)*place;
+   g_mines[i].owner=n;g_mines[i].damage=p->mineLayer?10:20;g_mines[i].active=1;g_mines[i].born=now;break;
+  }
+ }
+ if(p->burst && hit && enemy->alive)Damage(enemy,10,now);
+
 }
 static void UpdatePlayer(int n,DWORD now,float dt) {
  Player* p=&g_p[n];
@@ -297,12 +391,16 @@ static void UpdatePlayer(int n,DWORD now,float dt) {
  }
  if(g_state!=STATE_MATCH)return;
  if(!p->alive) {
-  if((LONG)(now-p->respawnAt)>=0)ResetPlayer(n);
+  if(p->draftPending) {
+   if(Pressed(n,XINPUT_GAMEPAD_DPAD_LEFT))p->cardChoice=(p->cardChoice+2)%3;
+   if(Pressed(n,XINPUT_GAMEPAD_DPAD_RIGHT))p->cardChoice=(p->cardChoice+1)%3;
+   if(PressA(n))ApplyCard(p,p->cardOptions[p->cardChoice]);
+  }
   return;
  }
  if(PressY(n))p->mode=1-p->mode;
- if(Pressed(n,XINPUT_GAMEPAD_DPAD_LEFT) || Pressed(n,XINPUT_GAMEPAD_LEFT_SHOULDER))CycleWeapon(p,-1);
- if(Pressed(n,XINPUT_GAMEPAD_DPAD_RIGHT) || Pressed(n,XINPUT_GAMEPAD_RIGHT_SHOULDER))CycleWeapon(p,1);
+ if(p->freeze) { p->freeze=0; }
+ if(p->regen && (DWORD)(now-p->lastRegen)>=1000) { if(p->hp<100)p->hp+=3; p->lastRegen=now; }
  if(PressB(n))StartReload(p,now);
  UpdateReload(p,now);
  float lx=pad->sThumbLX/32767.0f,ly=pad->sThumbLY/32767.0f;
@@ -313,13 +411,15 @@ static void UpdatePlayer(int n,DWORD now,float dt) {
  if(p->mode==0) {
   // Raycast mode: horizontal right-stick movement turns the player.
   p->angle=NormAngle(p->angle+rx*2.8f*dt);
-  nx=p->x+(cosf(p->angle)*ly-sinf(p->angle)*lx)*3.2f*dt;
-  ny=p->y+(sinf(p->angle)*ly+cosf(p->angle)*lx)*3.2f*dt;
+  float slow=p->freeze?0.55f:1.0f;
+  nx=p->x+(cosf(p->angle)*ly-sinf(p->angle)*lx)*3.2f*dt*p->moveMult*slow;
+  ny=p->y+(sinf(p->angle)*ly+cosf(p->angle)*lx)*3.2f*dt*p->moveMult*slow;
  } else {
   // 2D mode movement remains aligned to the map, regardless of aim.
   if(rx!=0 || ry!=0)p->angle=atan2f(-ry,rx);
-  nx=p->x+lx*3.2f*dt;
-  ny=p->y-ly*3.2f*dt;
+  float slow=p->freeze?0.55f:1.0f;
+  nx=p->x+lx*3.2f*dt*p->moveMult*slow;
+  ny=p->y-ly*3.2f*dt*p->moveMult*slow;
  }
  if(!HitWall(nx+((nx>p->x)?0.20f:-0.20f),p->y))p->x=nx;
  if(!HitWall(p->x,ny+((ny>p->y)?0.20f:-0.20f)))p->y=ny;
