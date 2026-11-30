@@ -61,11 +61,11 @@ There are twelve selectable wildcard modifiers (plus None). Each has a real beha
 |---|---|---|
 | **None** | No modifier | No penalty |
 | **Overcharge** | 20% more damage | 20% slower projectiles |
-| **Split Shot** | Fires three projectiles in a tight grouping | Each projectile deals 35% less damage |
+| **Split Shot** | Fires three projectiles in a tight grouping | Each projectile deals 60% less damage |
 | **Heavy Core** | 30% larger hitbox | 25% slower and 10% less damage |
-| **Rapid Cast** | 30% faster firing | 20% less damage |
+| **Rapid Cast** | 30% faster firing | 30% less damage |
 | **Piercing** | Can pass through one wall tile | 30% less damage |
-| **Fan Cast** | Fires three projectiles in a wide spread | Each projectile deals 45% less damage |
+| **Fan Cast** | Fires three projectiles in a wide spread | Each projectile deals 70% less damage |
 | **Ricochet** | Projectiles bounce once from a wall | 20% less damage and 15% slower |
 | **Twin Cast** | Fires a paired shot | 25% less damage and 20% longer cooldown |
 | **Volatile** | Adds a small impact blast | 25% less direct damage and 20% slower |
