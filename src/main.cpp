@@ -32,7 +32,8 @@ static IDirect3DTexture9* g_avatarTexture=NULL;
 static LPXAVATARRENDERER g_avatarRenderer[2]={NULL,NULL};
 static XAVATAR_METADATA g_avatarMetadata[2];
 static int g_avatarSystemInitialized=0;
-static const int AVATAR_TARGET_WIDTH=1280;\nstatic const int AVATAR_TARGET_HEIGHT=256;
+static const int AVATAR_TARGET_WIDTH=1280;
+static const int AVATAR_TARGET_HEIGHT=256;
 static const char* g_vsSource =
  "struct VS_IN { float4 Pos : POSITION; float4 Col : COLOR0; float2 UV : TEXCOORD0; };\n"
  "struct VS_OUT { float4 Pos : POSITION; float4 Col : TEXCOORD0; float2 UV : TEXCOORD1; };\n"
