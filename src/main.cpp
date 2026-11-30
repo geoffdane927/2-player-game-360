@@ -448,6 +448,7 @@ static void DrawMapEditor() {
  DrawString("X ERASE WALL",95,205,3.0f,0xffd7e2ec);
  DrawString("DPAD MOVE CURSOR",95,255,3.0f,0xffd7e2ec);
  DrawString("B SAVE AND RETURN",95,305,3.0f,0xffd7e2ec);
+ DrawString("SPAWN TILES LOCKED",95,350,3.0f,0xffd7e2ec);
  DrawString("CUSTOM MAP",95,390,4.0f,0xff38bde8);
  for(y=0;y<MAP_H;y++)for(x=0;x<MAP_W;x++) {
   DWORD c=g_map[y][x]=='#'?0xff657687:0xff263541;
@@ -482,7 +483,7 @@ static void UpdateGame() {
   if(Pressed(0,XINPUT_GAMEPAD_DPAD_RIGHT) && g_editorX<MAP_W-2)g_editorX++;
   if(Pressed(0,XINPUT_GAMEPAD_DPAD_UP) && g_editorY>1)g_editorY--;
   if(Pressed(0,XINPUT_GAMEPAD_DPAD_DOWN) && g_editorY<MAP_H-2)g_editorY++;
-  if(PressA(0))g_map[g_editorY][g_editorX]='#';
+  if(PressA(0) && !((g_editorX==1 && g_editorY==1) || (g_editorX==14 && g_editorY==14)))g_map[g_editorY][g_editorX]='#';
   if(PressX(0))g_map[g_editorY][g_editorX]='.';
   if(PressB(0)) { SaveCustomMap(); g_state=STATE_MAP_SELECT; g_mapChoice=3; }
  } else if(g_state==STATE_WEAPON_SELECT) {
