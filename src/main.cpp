@@ -5,6 +5,8 @@
 #include <string.h>
 #include <stdio.h>
 #include <xaudio2.h>
+#include <xavatar.h>
+#include <xgraphics.h>
 #include "textures.h"
 
 // SplitFire 360 - compact, asset-free local multiplayer shooter.
@@ -24,6 +26,13 @@ static IDirect3DPixelShader9* g_texturePixelShader=NULL;
 static IDirect3DTexture9* g_wallTexture=NULL;
 static IDirect3DTexture9* g_floorTexture=NULL;
 static IDirect3DVertexDeclaration9* g_vertexDecl=NULL;
+static IDirect3DSurface9* g_avatarRenderSurface=NULL;
+static IDirect3DSurface9* g_avatarDepthSurface=NULL;
+static IDirect3DTexture9* g_avatarTexture=NULL;
+static LPXAVATARRENDERER g_avatarRenderer[2]={NULL,NULL};
+static XAVATAR_METADATA g_avatarMetadata[2];
+static int g_avatarSystemInitialized=0;
+static const int AVATAR_TARGET_SIZE=256;
 static const char* g_vsSource =
  "struct VS_IN { float4 Pos : POSITION; float4 Col : COLOR0; float2 UV : TEXCOORD0; };\n"
  "struct VS_OUT { float4 Pos : POSITION; float4 Col : TEXCOORD0; float2 UV : TEXCOORD1; };\n"
@@ -526,59 +535,86 @@ static void DrawTexturedWalls(Player* p,float offset,float w,float h,float horiz
  }
  FlushTextureBatch(g_wallTexture);
 }
-struct AvatarVertex3D { float x,y,z; };
-static int ProjectAvatarVertex(Player* viewer,Player* target,float offset,float w,float h,float horizon,
-                               float lx,float ly,float z,float* sx,float* sy,float* depth) {
- float ca=cosf(target->angle),sa=sinf(target->angle);
- float wx=target->x+ca*ly-sa*lx;
- float wy=target->y+sa*ly+ca*lx;
- float dx=wx-viewer->x,dy=wy-viewer->y;
- float forward=dx*cosf(viewer->angle)+dy*sinf(viewer->angle);
- float side=-dx*sinf(viewer->angle)+dy*cosf(viewer->angle);
- if(forward<=0.12f)return 0;
- *depth=forward;
- *sx=offset+w*0.5f+(side/forward)*(w/1.12f);
- *sy=horizon-(z-0.50f)*(h*0.72f)/forward;
- return 1;
-}
-static void DrawAvatarBox(Player* viewer,Player* target,float offset,float w,float h,float horizon,
-                          float cx,float cy,float width,float depth,float z0,float z1,DWORD base) {
- float px[8],py[8],pd[8];
+static void UpdateAvatarRenderers(float dt) {
  int i;
- for(i=0;i<8;i++) {
-  float lx=cx+((i&1)?0.5f:-0.5f)*width;
-  float ly=cy+((i&2)?0.5f:-0.5f)*depth;
-  float z=(i&4)?z1:z0;
-  if(!ProjectAvatarVertex(viewer,target,offset,w,h,horizon,lx,ly,z,&px[i],&py[i],&pd[i]))return;
+ if(!g_avatarSystemInitialized) {
+  if(!PlayersSignedIn())return;
+  HRESULT hr=XAvatarInitialize(XAVATAR_COORDINATE_SYSTEM_RIGHT_HANDED,
+                               XAVATAR_INITIALIZE_FLAGS_ENABLERENDERER,5,2,g_dev);
+  if(FAILED(hr)) { OutputDebugStringA("SplitFire360: XAvatarInitialize failed; using fallback avatar\n"); return; }
+  g_avatarSystemInitialized=1;
+  OutputDebugStringA("SplitFire360: Xbox 360 avatar system initialized\n");
  }
- static const int faces[5][4]={{0,1,5,4},{2,3,7,6},{0,2,6,4},{1,3,7,5},{4,5,7,6}};
- DWORD colors[5]={Shade(base,0.62f),Shade(base,1.08f),Shade(base,0.48f),Shade(base,0.78f),Shade(base,1.25f)};
- int order[5]={0,1,2,3,4},f,j;
- float fd[5];
- for(f=0;f<5;f++)fd[f]=(pd[faces[f][0]]+pd[faces[f][1]]+pd[faces[f][2]]+pd[faces[f][3]])*0.25f;
- for(i=0;i<5;i++)for(j=i+1;j<5;j++)if(fd[order[i]]<fd[order[j]]){int t=order[i];order[i]=order[j];order[j]=t;}
- for(i=0;i<5;i++) {
-  int* q=(int*)faces[order[i]];
-  DWORD color=colors[order[i]];
-  AddColorTriangle(px[q[0]],py[q[0]],px[q[1]],py[q[1]],px[q[2]],py[q[2]],color);
-  AddColorTriangle(px[q[0]],py[q[0]],px[q[2]],py[q[2]],px[q[3]],py[q[3]],color);
+ for(i=0;i<2;i++) {
+  if(!g_avatarRenderer[i]) {
+   HRESULT hr=XAvatarGetMetadataLocalUser((DWORD)i,&g_avatarMetadata[i],NULL);
+   if(hr==ERROR_SUCCESS) {
+    hr=XAvatarCreateRenderer(&g_avatarMetadata[i],XAVATAR_COMPONENT_MASK_ALL,
+                             XAVATAR_SHADOW_SIZE_NONE,
+                             XAVATAR_MIPMAP_RECOMMENDED_BUFFER_SIZE,0,
+                             &g_avatarRenderer[i]);
+    if(FAILED(hr)) { g_avatarRenderer[i]=NULL; OutputDebugStringA("SplitFire360: XAvatarCreateRenderer failed\n"); }
+    else OutputDebugStringA(i==0?"SplitFire360: P1 Xbox avatar loading\n":"SplitFire360: P2 Xbox avatar loading\n");
+   } else OutputDebugStringA(i==0?"SplitFire360: P1 avatar metadata unavailable\n":"SplitFire360: P2 avatar metadata unavailable\n");
+  }
+  if(g_avatarRenderer[i])g_avatarRenderer[i]->Update(dt);
  }
 }
-static void DrawAvatarModel(Player* viewer,Player* target,float offset,float w,float h,float horizon) {
+static void DrawAvatarModel(Player* viewer,Player* target,int targetIndex,float offset,float w,float h,float horizon) {
  float dx=target->x-viewer->x,dy=target->y-viewer->y;
  float distance=sqrtf(dx*dx+dy*dy),angle=atan2f(dy,dx);
  float relative=NormAngle(angle-viewer->angle);
  if(distance<0.18f||fabsf(relative)>=0.72f)return;
  if(distance>=RayDistance(viewer->x,viewer->y,angle,NULL))return;
- // A compact low-poly humanoid made from perspective-projected 3D cuboids.
- // Local +Y is the avatar's facing direction, so every part turns with it.
- DrawAvatarBox(viewer,target,offset,w,h,horizon,-0.13f,0.0f,0.17f,0.23f,0.02f,0.76f,0xff35516a);
- DrawAvatarBox(viewer,target,offset,w,h,horizon, 0.13f,0.0f,0.17f,0.23f,0.02f,0.76f,0xff263d54);
- DrawAvatarBox(viewer,target,offset,w,h,horizon,0.0f,0.0f,0.48f,0.27f,0.68f,1.43f,0xff4385a0);
- DrawAvatarBox(viewer,target,offset,w,h,horizon,-0.34f,0.0f,0.15f,0.20f,0.73f,1.36f,0xff315c78);
- DrawAvatarBox(viewer,target,offset,w,h,horizon, 0.34f,0.0f,0.15f,0.20f,0.73f,1.36f,0xff284b65);
- DrawAvatarBox(viewer,target,offset,w,h,horizon,0.0f,0.0f,0.31f,0.30f,1.43f,1.80f,0xffd6b18b);
- DrawAvatarBox(viewer,target,offset,w,h,horizon,0.0f,0.158f,0.22f,0.035f,1.55f,1.67f,0xff58cce4);
+ if(!g_avatarRenderer[targetIndex]||!g_avatarRenderSurface||!g_avatarDepthSurface||!g_avatarTexture)return;
+ {
+  IDirect3DSurface9* oldTarget=NULL;
+  IDirect3DSurface9* oldDepth=NULL;
+  D3DRECT tile={0,0,AVATAR_TARGET_SIZE,AVATAR_TARGET_SIZE};
+  D3DVECTOR4 clearColor={0.015f,0.02f,0.03f,0.0f};
+  XMMATRIX modelMatrix,viewMatrix,projectionMatrix;
+  HRESULT hr;
+  g_dev->GetRenderTarget(0,&oldTarget);
+  g_dev->GetDepthStencilSurface(&oldDepth);
+  hr=g_dev->SetRenderTarget(0,g_avatarRenderSurface);
+  if(SUCCEEDED(hr))hr=g_dev->SetDepthStencilSurface(g_avatarDepthSurface);
+  if(SUCCEEDED(hr)) {
+   g_dev->BeginTiling(0,1,&tile,&clearColor,1,0);
+   g_avatarRenderer[targetIndex]->GetMatrices(XAVATAR_RENDER_VIEW_FULL_BODY,&modelMatrix,&viewMatrix);
+   {
+    float towardViewer=atan2f(viewer->y-target->y,viewer->x-target->x);
+    float facing=NormAngle(target->angle-towardViewer);
+    modelMatrix=XMMatrixRotationY(facing)*modelMatrix;
+   }
+   projectionMatrix=XMMatrixPerspectiveFovRH(XM_PI/4.0f,1.0f,0.01f,20.0f);
+   g_avatarRenderer[targetIndex]->Render(g_dev,modelMatrix,viewMatrix,projectionMatrix);
+   g_dev->EndTiling(0,NULL,g_avatarTexture,NULL,1,0,NULL);
+  }
+  if(oldTarget)g_dev->SetRenderTarget(0,oldTarget);
+  if(oldDepth)g_dev->SetDepthStencilSurface(oldDepth);
+  if(oldTarget)oldTarget->Release();
+  if(oldDepth)oldDepth->Release();
+  Bind2DRenderer();
+  if(FAILED(hr))return;
+ }
+ FlushColorBatch();
+ {
+  float screenX=offset+w*0.5f+(relative/1.12f)*w;
+  float spriteH=(h*0.72f*1.82f)/distance;
+  float spriteW=spriteH*0.56f;
+  float centerY=horizon-(h*0.72f*0.91f)/distance;
+  if(spriteH>h*1.8f){spriteH=h*1.8f;spriteW=spriteH*0.56f;}
+  g_dev->SetRenderState(D3DRS_ALPHABLENDENABLE,TRUE);
+  g_dev->SetRenderState(D3DRS_SRCBLEND,D3DBLEND_SRCALPHA);
+  g_dev->SetRenderState(D3DRS_DESTBLEND,D3DBLEND_INVSRCALPHA);
+  g_dev->SetSamplerState(0,D3DSAMP_ADDRESSU,D3DTADDRESS_CLAMP);
+  g_dev->SetSamplerState(0,D3DSAMP_ADDRESSV,D3DTADDRESS_CLAMP);
+  AddTexturedQuad(screenX-spriteW*0.5f,centerY-spriteH*0.5f,
+                  screenX+spriteW*0.5f,centerY+spriteH*0.5f,
+                  0,0,1,1,0xffffffff);
+  FlushTextureBatch(g_avatarTexture);
+  g_dev->SetRenderState(D3DRS_ALPHABLENDENABLE,FALSE);
+ }
 }
 static void DrawRaycast(Player* p,int enemyIndex,float offset,float w,float h) {
  int col;
@@ -615,7 +651,7 @@ static void DrawRaycast(Player* p,int enemyIndex,float offset,float w,float h) {
    else if(q->attack==ELEMENT_ICE){Rect(sx-size*.35f,horizon-size,size*.7f,size*2,c);Rect(sx-size*.7f,horizon-size*.35f,size*1.4f,size*.7f,c);}
    else if(q->attack==ELEMENT_SHADOW){Rect(sx-size*.6f,horizon-size*.6f,size*1.2f,size*1.2f,0xff24152f);Rect(sx-size*.3f,horizon-size*.3f,size*.6f,size*.6f,c);}
   }}
- DrawAvatarModel(p,e,offset,w,h,horizon);
+ DrawAvatarModel(p,e,enemyIndex,offset,w,h,horizon);
  float crossX=offset+w*0.5f+NormAngle(AimAngle(p,GetTickCount())-p->angle)*w/1.12f;
  Rect(crossX-9,horizon-1,18,2,0xffffffff);
  Rect(crossX-1,horizon-9,2,18,0xffffffff);
@@ -706,6 +742,7 @@ static void UpdateGame() {
  float dt=(g_lastTick==0)?0.016f:(now-g_lastTick)/1000.0f;
  g_lastTick=now; if(dt>0.05f)dt=0.05f;
  ReadPads();
+  UpdateAvatarRenderers(dt);
  if(g_state==STATE_MAIN_MENU) {
   if(Pressed(0,XINPUT_GAMEPAD_DPAD_UP))g_menuChoice=(g_menuChoice+2)%3;
   if(Pressed(0,XINPUT_GAMEPAD_DPAD_DOWN))g_menuChoice=(g_menuChoice+1)%3;
@@ -851,6 +888,15 @@ static HRESULT InitD3D() {
  pp.PresentationInterval=D3DPRESENT_INTERVAL_ONE;
  HRESULT hr=g_d3d->CreateDevice(0,D3DDEVTYPE_HAL,NULL,D3DCREATE_HARDWARE_VERTEXPROCESSING,&pp,&g_dev);
  if(SUCCEEDED(hr)) {
+  D3DSURFACE_PARAMETERS avatarParams={0};
+  HRESULT avatarHr=g_dev->CreateRenderTarget(AVATAR_TARGET_SIZE,AVATAR_TARGET_SIZE,D3DFMT_A8R8G8B8,D3DMULTISAMPLE_NONE,0,0,&g_avatarRenderSurface,&avatarParams);
+  if(SUCCEEDED(avatarHr)) {
+   avatarParams.Base=g_avatarRenderSurface->Size/GPU_EDRAM_TILE_SIZE;
+   avatarParams.HierarchicalZBase=0;
+   avatarHr=g_dev->CreateDepthStencilSurface(AVATAR_TARGET_SIZE,AVATAR_TARGET_SIZE,D3DFMT_D24S8,D3DMULTISAMPLE_NONE,0,0,&g_avatarDepthSurface,&avatarParams);
+  }
+  if(SUCCEEDED(avatarHr))avatarHr=g_dev->CreateTexture(AVATAR_TARGET_SIZE,AVATAR_TARGET_SIZE,1,0,D3DFMT_LE_A8R8G8B8,0,&g_avatarTexture,NULL);
+  if(FAILED(avatarHr))OutputDebugStringA("SplitFire360: avatar render target creation failed; using fallback avatar\n");
   hr=Init2DRenderer();
   if(FAILED(hr)) OutputDebugStringA("SplitFire360: renderer initialization failed\n");
   else { HRESULT textureHr=InitTextures(); if(FAILED(textureHr))OutputDebugStringA("SplitFire360: one or more textures unavailable; raycast fallback enabled\\n"); }
