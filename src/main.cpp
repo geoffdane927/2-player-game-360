@@ -437,10 +437,11 @@ static void DrawRaycast(Player* p,int enemyIndex,float offset,float w,float h) {
  OutputDebugStringA("SplitFire360: DrawRaycast entered\\n");
  Rect(offset,0,w,h,0xff263b55);
  Rect(offset,horizon,w,h-horizon,0xff30302c);
- // Diagnostic-safe raycast path: avoid texture sampling and the large
- // Mode 7 batch while isolating the match-start crash on real hardware.
- // The same DDA wall projection is retained with solid distance shading.
- {
+ // Restore textured wall columns only. Keep the floor and ceiling on
+ // the stable solid-color path until the wall texture pass is verified.
+ if(g_wallTexture && g_texturePixelShader) {
+  DrawTexturedWalls(p,offset,w,h,horizon);
+ } else {
   for(col=0;col<(int)w;col+=4) {
    int side;float camera=((float)col/w-0.5f)*1.12f,ray=p->angle+atanf(camera);
    float d=RayDistance(p->x,p->y,ray,&side),corrected=d*cosf(ray-p->angle);
