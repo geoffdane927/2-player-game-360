@@ -223,14 +223,18 @@ static int WeaponMag(int w){return 5;}static DWORD WeaponDelay(int w){return 420
  int mapX=(int)floorf(x),mapY=(int)floorf(y);
  float deltaX=(dx==0)?1e30f:fabsf(1.0f/dx);
  float deltaY=(dy==0)?1e30f:fabsf(1.0f/dy);
- int stepX,stepY,side=0;
+ int stepX,stepY,side=0,steps=0;
  float sideX,sideY;
  if(dx<0){stepX=-1;sideX=(x-mapX)*deltaX;}else{stepX=1;sideX=(mapX+1.0f-x)*deltaX;}
  if(dy<0){stepY=-1;sideY=(y-mapY)*deltaY;}else{stepY=1;sideY=(mapY+1.0f-y)*deltaY;}
- while(1) {
+ while(steps++<MAP_W+MAP_H+4) {
   if(sideX<sideY){sideX+=deltaX;mapX+=stepX;side=0;}
   else{sideY+=deltaY;mapY+=stepY;side=1;}
   if(IsWall(mapX,mapY))break;
+ }
+ if(steps>=MAP_W+MAP_H+4) {
+  if(wallType)*wallType=0;
+  return 0.05f;
  }
  if(wallType)*wallType=side;
  if(side==0)return (mapX-x+(1-stepX)*0.5f)/((fabsf(dx)<0.0001f)?0.0001f:dx);
@@ -430,11 +434,13 @@ static void DrawTexturedWalls(Player* p,float offset,float w,float h,float horiz
 static void DrawRaycast(Player* p,int enemyIndex,float offset,float w,float h) {
  int col;
  float horizon=h*0.49f;
+ OutputDebugStringA("SplitFire360: DrawRaycast entered\\n");
  Rect(offset,0,w,h,0xff263b55);
  Rect(offset,horizon,w,h-horizon,0xff30302c);
- if(g_floorTexture)DrawMode7FloorCeiling(p,offset,w,h,horizon);
- if(g_wallTexture)DrawTexturedWalls(p,offset,w,h,horizon);
- else {
+ // Diagnostic-safe raycast path: avoid texture sampling and the large
+ // Mode 7 batch while isolating the match-start crash on real hardware.
+ // The same DDA wall projection is retained with solid distance shading.
+ {
   for(col=0;col<(int)w;col+=4) {
    int side;float camera=((float)col/w-0.5f)*1.12f,ray=p->angle+atanf(camera);
    float d=RayDistance(p->x,p->y,ray,&side),corrected=d*cosf(ray-p->angle);
@@ -500,6 +506,7 @@ static void DrawHealth(Player* p,float offset,float w){Rect(offset+14,12,w-28,10
 static void DrawMenuPanel(int n,float offset,float w,float h){Player* p=&g_p[n];DWORD ac=n==0?0xff38bde8:0xffef9a45;Rect(offset,0,w,h,0xff101923);Rect(offset+30,35,w-60,h-70,0xff1d2a36);Rect(offset+30,35,w-60,8,ac);DrawString(n==0?"PLAYER 1":"PLAYER 2",offset+65,65,5,0xffffffff);DrawString("STARTER CRAFT",offset+65,105,3,0xffd5e0e8);Rect(offset+60,170,w-120,100,ac);DrawString("FIREBALL",offset+90,195,5,0xffffffff);DrawString("FIRE ELEMENT  NO WILDCARD",offset+90,235,2.2f,0xffffffff);Rect(offset+60,405,(w-140)*.5f,48,p->mode==0?ac:0xff344452);DrawString("RAYCAST",offset+80,421,3,0xffffffff);Rect(offset+80+(w-140)*.5f,405,(w-140)*.5f,48,p->mode==1?ac:0xff344452);DrawString("2D",offset+100+(w-140)*.5f,421,4,0xffffffff);Rect(offset+60,500,w-120,18,p->ready?0xff39c978:0xff5b6670);DrawString(p->ready?"READY":"PRESS A TO READY",offset+65,540,3,0xffffffff);DrawString("Y SWITCH VIEW",offset+65,575,2,0xffaab8c5);DrawString("DEATH OPENS THE CRAFTING BENCH",offset+65,595,1.7f,0xffaab8c5);DrawString("LS MOVE RS TURN RT FIRE B RELOAD",offset+65,625,1.7f,0xffaab8c5);}
 static void DrawPlayerView(int n,float x,float w) {
  Player* p=&g_p[n];
+ if(g_state==STATE_MATCH)OutputDebugStringA(n==0?"SplitFire360: render player 1\\n":"SplitFire360: render player 2\\n");
  if(g_state==STATE_WEAPON_SELECT) { DrawMenuPanel(n,x,w,(float)SCREEN_H); return; }
  if(p->mode==0)DrawRaycast(p,1-n,x,w,(float)SCREEN_H);
  else Draw2D(p,1-n,x,w,(float)SCREEN_H);
@@ -580,7 +587,12 @@ static void UpdateGame() {
   if(PressB(0)) { SaveCustomMap(); g_state=STATE_MAP_SELECT; g_mapChoice=3; }
  } else if(g_state==STATE_WEAPON_SELECT) {
   UpdatePlayer(0,now,dt); UpdatePlayer(1,now,dt);
-  if(g_p[0].ready && g_p[1].ready) { StartNewRun(); g_state=STATE_MATCH; }
+  if(g_p[0].ready && g_p[1].ready) {
+   OutputDebugStringA("SplitFire360: both players ready; initializing match\\n");
+   StartNewRun();
+   g_state=STATE_MATCH;
+   OutputDebugStringA("SplitFire360: match state entered\\n");
+  }
  } else if(g_state==STATE_MATCH) {
   if(Pressed(0,XINPUT_GAMEPAD_BACK)) { g_state=STATE_MAIN_MENU; g_p[0].ready=g_p[1].ready=0; }
   else { UpdatePlayer(0,now,dt); UpdatePlayer(1,now,dt); UpdateProjectiles(now,dt); }
