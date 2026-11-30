@@ -543,14 +543,12 @@ static int ProjectAvatarVertex(Player* viewer,Player* target,float offset,float 
 }
 static void DrawAvatarBox(Player* viewer,Player* target,float offset,float w,float h,float horizon,
                           float cx,float cy,float width,float depth,float z0,float z1,DWORD base) {
- AvatarVertex3D v[8];
  float px[8],py[8],pd[8];
  int i;
  for(i=0;i<8;i++) {
   float lx=cx+((i&1)?0.5f:-0.5f)*width;
   float ly=cy+((i&2)?0.5f:-0.5f)*depth;
   float z=(i&4)?z1:z0;
-  v[i].x=lx;v[i].y=ly;v[i].z=z;
   if(!ProjectAvatarVertex(viewer,target,offset,w,h,horizon,lx,ly,z,&px[i],&py[i],&pd[i]))return;
  }
  static const int faces[5][4]={{0,1,5,4},{2,3,7,6},{0,2,6,4},{1,3,7,5},{4,5,7,6}};
