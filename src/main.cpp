@@ -43,7 +43,6 @@ struct Player {
 struct Pad {
  XINPUT_STATE state;
  WORD oldButtons;
- BYTE oldA, oldB, oldX, oldY, oldRT;
 };
 static Player g_p[2];
 static Pad g_pad[2];
@@ -101,24 +100,18 @@ static void InitGame() {
 static int Pressed(int n, WORD mask) {
  return (g_pad[n].state.Gamepad.wButtons & mask) && !(g_pad[n].oldButtons & mask);
 }
-static int EdgeByte(BYTE now,BYTE old) { return now && !old; }
 static void ReadPads() {
  int i;
  for(i=0;i<2;i++) {
   g_pad[i].oldButtons=g_pad[i].state.Gamepad.wButtons;
-  g_pad[i].oldA=g_pad[i].state.Gamepad.bAnalogButtons[XINPUT_GAMEPAD_A];
-  g_pad[i].oldB=g_pad[i].state.Gamepad.bAnalogButtons[XINPUT_GAMEPAD_B];
-  g_pad[i].oldX=g_pad[i].state.Gamepad.bAnalogButtons[XINPUT_GAMEPAD_X];
-  g_pad[i].oldY=g_pad[i].state.Gamepad.bAnalogButtons[XINPUT_GAMEPAD_Y];
-  g_pad[i].oldRT=g_pad[i].state.Gamepad.bAnalogButtons[XINPUT_GAMEPAD_RIGHT_TRIGGER];
   ZeroMemory(&g_pad[i].state,sizeof(XINPUT_STATE));
   XInputGetState(i,&g_pad[i].state);
  }
 }
-static int PressA(int n) { return EdgeByte(g_pad[n].state.Gamepad.bAnalogButtons[XINPUT_GAMEPAD_A],g_pad[n].oldA); }
-static int PressB(int n) { return EdgeByte(g_pad[n].state.Gamepad.bAnalogButtons[XINPUT_GAMEPAD_B],g_pad[n].oldB); }
-static int PressY(int n) { return EdgeByte(g_pad[n].state.Gamepad.bAnalogButtons[XINPUT_GAMEPAD_Y],g_pad[n].oldY); }
-static int TriggerDown(int n) { return g_pad[n].state.Gamepad.bAnalogButtons[XINPUT_GAMEPAD_RIGHT_TRIGGER]>35; }
+static int PressA(int n) { return Pressed(n,XINPUT_GAMEPAD_A); }
+static int PressB(int n) { return Pressed(n,XINPUT_GAMEPAD_B); }
+static int PressY(int n) { return Pressed(n,XINPUT_GAMEPAD_Y); }
+static int TriggerDown(int n) { return g_pad[n].state.Gamepad.bRightTrigger>35; }
 static void CycleWeapon(Player* p,int dir) {
  p->weapon=(p->weapon+dir+3)%3;
  p->ammo=(p->weapon==WEAPON_SHOTGUN)?8:((p->weapon==WEAPON_AR)?30:5);
@@ -181,7 +174,7 @@ static void Shoot(int n,DWORD now) {
  float dist=sqrtf(dx*dx+dy*dy);
  float target=atan2f(dy,dx);
  float diff=fabsf(NormAngle(target-p->angle));
- float wall=RayDistance(p->x,p->y,p->angle,NULL);
+ float wall=RayDistance(p->x,p->y,target,NULL);
  if(dist>=wall || diff>0.12f+(p->weapon==WEAPON_SHOTGUN?0.22f:0.0f))return;
  if(p->weapon==WEAPON_SHOTGUN) {
   if(dist<5.0f)Damage(enemy,55,now);
@@ -217,10 +210,9 @@ static void UpdatePlayer(int n,DWORD now,float dt) {
  if(fabsf(lx)<0.18f)lx=0; if(fabsf(ly)<0.18f)ly=0;
  if(fabsf(rx)<0.22f)rx=0; if(fabsf(ry)<0.22f)ry=0;
  float turn=rx;
- if(turn==0 && fabsf(lx)>0.05f)turn=lx*0.55f;
  p->angle=NormAngle(p->angle+turn*2.4f*dt);
  float forward=ly;
- float strafe=(pad->wButtons&XINPUT_GAMEPAD_LEFT_SHOULDER)?lx:0.0f;
+ float strafe=lx;
  float nx=p->x+(cosf(p->angle)*forward-sinf(p->angle)*strafe)*3.2f*dt;
  float ny=p->y+(sinf(p->angle)*forward+cosf(p->angle)*strafe)*3.2f*dt;
  if(!HitWall(nx+((nx>p->x)?0.20f:-0.20f),p->y))p->x=nx;
