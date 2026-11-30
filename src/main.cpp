@@ -289,8 +289,8 @@ static void UpdatePlayer(int n,DWORD now,float dt) {
  Player* p=&g_p[n];
  XINPUT_GAMEPAD* pad=&g_pad[n].state.Gamepad;
  if(g_state==STATE_WEAPON_SELECT) {
-  if(Pressed(n,XINPUT_GAMEPAD_DPAD_LEFT))CycleWeapon(p,-1);
-  if(Pressed(n,XINPUT_GAMEPAD_DPAD_RIGHT))CycleWeapon(p,1);
+  if(Pressed(n,XINPUT_GAMEPAD_DPAD_LEFT) || Pressed(n,XINPUT_GAMEPAD_LEFT_SHOULDER))CycleWeapon(p,-1);
+  if(Pressed(n,XINPUT_GAMEPAD_DPAD_RIGHT) || Pressed(n,XINPUT_GAMEPAD_RIGHT_SHOULDER))CycleWeapon(p,1);
   if(PressY(n))p->mode=1-p->mode;
   if(PressA(n))p->ready=1;
   return;
@@ -301,19 +301,26 @@ static void UpdatePlayer(int n,DWORD now,float dt) {
   return;
  }
  if(PressY(n))p->mode=1-p->mode;
- if(Pressed(n,XINPUT_GAMEPAD_DPAD_LEFT))CycleWeapon(p,-1);
- if(Pressed(n,XINPUT_GAMEPAD_DPAD_RIGHT))CycleWeapon(p,1);
+ if(Pressed(n,XINPUT_GAMEPAD_DPAD_LEFT) || Pressed(n,XINPUT_GAMEPAD_LEFT_SHOULDER))CycleWeapon(p,-1);
+ if(Pressed(n,XINPUT_GAMEPAD_DPAD_RIGHT) || Pressed(n,XINPUT_GAMEPAD_RIGHT_SHOULDER))CycleWeapon(p,1);
  if(PressB(n))StartReload(p,now);
  UpdateReload(p,now);
  float lx=pad->sThumbLX/32767.0f,ly=pad->sThumbLY/32767.0f;
  float rx=pad->sThumbRX/32767.0f,ry=pad->sThumbRY/32767.0f;
  if(fabsf(lx)<0.18f)lx=0; if(fabsf(ly)<0.18f)ly=0;
  if(fabsf(rx)<0.22f && fabsf(ry)<0.22f) { rx=0; ry=0; }
- if(rx!=0 || ry!=0)p->angle=atan2f(-ry,rx);
- float forward=ly;
- float strafe=lx;
- float nx=p->x+(cosf(p->angle)*forward-sinf(p->angle)*strafe)*3.2f*dt;
- float ny=p->y+(sinf(p->angle)*forward+cosf(p->angle)*strafe)*3.2f*dt;
+ float nx,ny;
+ if(p->mode==0) {
+  // Raycast mode: horizontal right-stick movement turns the player.
+  p->angle=NormAngle(p->angle+rx*2.8f*dt);
+  nx=p->x+(cosf(p->angle)*ly-sinf(p->angle)*lx)*3.2f*dt;
+  ny=p->y+(sinf(p->angle)*ly+cosf(p->angle)*lx)*3.2f*dt;
+ } else {
+  // 2D mode movement remains aligned to the map, regardless of aim.
+  if(rx!=0 || ry!=0)p->angle=atan2f(-ry,rx);
+  nx=p->x+lx*3.2f*dt;
+  ny=p->y-ly*3.2f*dt;
+ }
  if(!HitWall(nx+((nx>p->x)?0.20f:-0.20f),p->y))p->x=nx;
  if(!HitWall(p->x,ny+((ny>p->y)?0.20f:-0.20f)))p->y=ny;
  if(TriggerDown(n))Shoot(n,now);
@@ -331,10 +338,20 @@ static void Draw2D(Player* p,int enemyIndex,float offset,float w,float h) {
   Rect(ox+e->x*cell-cell*0.18f,oy+e->y*cell-cell*0.18f,cell*0.36f,cell*0.36f,0xffff5555);
  }
  Rect(ox+p->x*cell-cell*0.18f,oy+p->y*cell-cell*0.18f,cell*0.36f,cell*0.36f,0xff55dfff);
- for(int k=1;k<=5;k++) {
-  float fx=p->x+cosf(p->angle)*0.12f*k;
-  float fy=p->y+sinf(p->angle)*0.12f*k;
-  Rect(ox+fx*cell-1.5f,oy+fy*cell-1.5f,3,3,0xffffffff);
+ // Aim line stops at the first wall or the opposing player.
+ {
+  Player* enemy=&g_p[enemyIndex];
+  float dx=cosf(p->angle),dy=sinf(p->angle);
+  float wallDist=RayDistance(p->x,p->y,p->angle,NULL);
+  float endDist=wallDist;
+  float ex=enemy->x-p->x,ey=enemy->y-p->y;
+  float along=ex*dx+ey*dy;
+  float across=fabsf(ex*dy-ey*dx);
+  if(enemy->alive && along>0.0f && along<endDist && across<0.22f)endDist=along;
+  for(float d=0.10f;d<endDist;d+=0.10f) {
+   float fx=p->x+dx*d,fy=p->y+dy*d;
+   Rect(ox+fx*cell-1.5f,oy+fy*cell-1.5f,3,3,0xffffffff);
+  }
  }
 }
 static void DrawRaycast(Player* p,int enemyIndex,float offset,float w,float h) {
@@ -432,7 +449,7 @@ static void DrawMenuPanel(int n,float offset,float w,float h) {
  Rect(offset+60,500,w-120,18,p->ready?0xff39c978:0xff5b6670);
  DrawString(p->ready?"READY":"PRESS A TO READY",offset+65,540,3.0f,0xffffffff);
  DrawString("Y SWITCH VIEW",offset+65,575,2.0f,0xffaab8c5);
- DrawString("DPAD SELECT WEAPON",offset+65,595,2.0f,0xffaab8c5);
+ DrawString("DPAD OR LB RB WEAPON",offset+65,595,2.0f,0xffaab8c5);
  DrawString("LS MOVE RS TURN RT FIRE B RELOAD",offset+65,625,2.0f,0xffaab8c5);
 }
 static void DrawPlayerView(int n,float x,float w) {
