@@ -4,19 +4,26 @@
 #include <math.h>
 #include <string.h>
 #include <stdio.h>
+#include "textures.h"
 
 // SplitFire 360 - compact, asset-free local multiplayer shooter.
 static IDirect3D9* g_d3d = NULL;
 static IDirect3DDevice9* g_dev = NULL;
 static IDirect3DVertexShader9* g_vertexShader=NULL;
 static IDirect3DPixelShader9* g_pixelShader=NULL;
+static IDirect3DPixelShader9* g_texturePixelShader=NULL;
+static IDirect3DTexture9* g_wallTexture=NULL;
+static IDirect3DTexture9* g_floorTexture=NULL;
 static IDirect3DVertexDeclaration9* g_vertexDecl=NULL;
 static const char* g_vsSource =
- "struct VS_IN { float4 Pos : POSITION; float4 Col : COLOR0; };\n"
- "struct VS_OUT { float4 Pos : POSITION; float4 Col : TEXCOORD0; };\n"
- "VS_OUT main(VS_IN i) { VS_OUT o; o.Pos=i.Pos; o.Col=i.Col; return o; }\n";
+ "struct VS_IN { float4 Pos : POSITION; float4 Col : COLOR0; float2 UV : TEXCOORD0; };\n"
+ "struct VS_OUT { float4 Pos : POSITION; float4 Col : TEXCOORD0; float2 UV : TEXCOORD1; };\n"
+ "VS_OUT main(VS_IN i) { VS_OUT o; o.Pos=i.Pos; o.Col=i.Col; o.UV=i.UV; return o; }\n";
 static const char* g_psSource =
- "float4 main(float4 color : TEXCOORD0) : COLOR0 { return color; }\n";
+ "float4 main(float4 color : TEXCOORD0, float2 uv : TEXCOORD1) : COLOR0 { return color; }\n";
+static const char* g_texturePsSource =
+ "sampler2D Tex : register(s0);\n"
+ "float4 main(float4 color : TEXCOORD0, float2 uv : TEXCOORD1) : COLOR0 { return tex2D(Tex,uv)*color; }\n";
 static HRESULT Init2DRenderer() {
  ID3DXBuffer* code=NULL;
  ID3DXBuffer* errors=NULL;
@@ -24,6 +31,7 @@ static HRESULT Init2DRenderer() {
  static const D3DVERTEXELEMENT9 decl[] = {
   {0,0,D3DDECLTYPE_FLOAT4,D3DDECLMETHOD_DEFAULT,D3DDECLUSAGE_POSITION,0},
   {0,16,D3DDECLTYPE_FLOAT4,D3DDECLMETHOD_DEFAULT,D3DDECLUSAGE_COLOR,0},
+  {0,32,D3DDECLTYPE_FLOAT2,D3DDECLMETHOD_DEFAULT,D3DDECLUSAGE_TEXCOORD,0},
   D3DDECL_END()
  };
  hr=D3DXCompileShader(g_vsSource,(UINT)strlen(g_vsSource),NULL,NULL,"main","vs_2_0",0,&code,&errors,NULL);
@@ -46,6 +54,12 @@ static HRESULT Init2DRenderer() {
  hr=g_dev->CreatePixelShader((const DWORD*)code->GetBufferPointer(),&g_pixelShader);
  code->Release(); code=NULL;
  if(FAILED(hr)) { OutputDebugStringA("SplitFire360: CreatePixelShader failed\n"); return hr; }
+ hr=D3DXCompileShader(g_texturePsSource,(UINT)strlen(g_texturePsSource),NULL,NULL,"main","ps_2_0",0,&code,&errors,NULL);
+ if(FAILED(hr)) { if(errors) { OutputDebugStringA((const char*)errors->GetBufferPointer()); errors->Release(); } OutputDebugStringA("SplitFire360: texture pixel shader compilation failed\\n"); return hr; }
+ if(errors) { errors->Release(); errors=NULL; }
+ hr=g_dev->CreatePixelShader((const DWORD*)code->GetBufferPointer(),&g_texturePixelShader);
+ code->Release(); code=NULL;
+ if(FAILED(hr)) { OutputDebugStringA("SplitFire360: CreateTexturePixelShader failed\\n"); return hr; }
  hr=g_dev->CreateVertexDeclaration(decl,&g_vertexDecl);
  if(FAILED(hr)) { OutputDebugStringA("SplitFire360: CreateVertexDeclaration failed\n"); return hr; }
  return S_OK;
@@ -122,7 +136,9 @@ struct Mine { float x,y; int owner,damage,active; DWORD born; };
 static DWORD g_rng=0x51f15e3d;
 static Projectile g_projectiles[64];
 
-struct Vtx { float x,y,z,w; float r,g,b,a; };
+struct Vtx { float x,y,z,w; float r,g,b,a; float u,v; };
+static Vtx g_texVerts[90000];
+static int g_texVertCount=0;
 static void Rect(float x,float y,float w,float h,DWORD c) {
  Vtx v[4];
  float r=((c>>16)&255)/255.0f;
@@ -130,7 +146,7 @@ static void Rect(float x,float y,float w,float h,DWORD c) {
  float b=(c&255)/255.0f;
  float a=((c>>24)&255)/255.0f;
  int i;
- for(i=0;i<4;i++) { v[i].z=0.0f; v[i].w=1.0f; v[i].r=r; v[i].g=g; v[i].b=b; v[i].a=a; }
+ for(i=0;i<4;i++) { v[i].z=0.0f; v[i].w=1.0f; v[i].r=r; v[i].g=g; v[i].b=b; v[i].a=a; v[i].u=0.0f; v[i].v=0.0f; }
  v[0].x=x;   v[0].y=y;
  v[1].x=x+w; v[1].y=y;
  v[2].x=x;   v[2].y=y+h;
@@ -313,10 +329,68 @@ static void Draw2D(Player* p,int enemyIndex,float offset,float w,float h) {
   }
  }
 }
-static void DrawRaycast(Player* p,int enemyIndex,float offset,float w,float h) {
- int col,side; float horizon=h*0.49f;
- Rect(offset,0,w,h,0xff263b55);
- Rect(offset,horizon,w,h-horizon,0xff30302c);
+static void AddTexturedQuad(float x0,float y0,float x1,float y1,float u0,float v0,float u1,float v1,DWORD color) {
+ if(g_texVertCount+6>90000)return;
+ float r=((color>>16)&255)/255.0f,g=((color>>8)&255)/255.0f,b=(color&255)/255.0f;
+ Vtx a={x0,y0,0,1,r,g,b,1,u0,v0};
+ Vtx c={x1,y0,0,1,r,g,b,1,u1,v0};
+ Vtx d={x0,y1,0,1,r,g,b,1,u0,v1};
+ Vtx e={x1,y1,0,1,r,g,b,1,u1,v1};
+ g_texVerts[g_texVertCount++]=a;g_texVerts[g_texVertCount++]=c;g_texVerts[g_texVertCount++]=d;
+ g_texVerts[g_texVertCount++]=d;g_texVerts[g_texVertCount++]=c;g_texVerts[g_texVertCount++]=e;
+}
+static void FlushTextureBatch(IDirect3DTexture9* texture) {
+ if(g_texVertCount<=0)return;
+ g_dev->SetPixelShader(g_texturePixelShader);
+ g_dev->SetTexture(0,texture);
+ g_dev->SetSamplerState(0,D3DSAMP_ADDRESSU,D3DTADDRESS_WRAP);
+ g_dev->SetSamplerState(0,D3DSAMP_ADDRESSV,D3DTADDRESS_WRAP);
+ g_dev->SetSamplerState(0,D3DSAMP_MINFILTER,D3DTEXF_LINEAR);
+ g_dev->SetSamplerState(0,D3DSAMP_MAGFILTER,D3DTEXF_LINEAR);
+ g_dev->SetSamplerState(0,D3DSAMP_MIPFILTER,D3DTEXF_LINEAR);
+ g_dev->DrawPrimitiveUP(D3DPT_TRIANGLELIST,(UINT)(g_texVertCount/3),g_texVerts,sizeof(Vtx));
+ g_dev->SetTexture(0,NULL);
+ g_dev->SetPixelShader(g_pixelShader);
+ g_texVertCount=0;
+}
+static void Mode7UV(Player* p,float sx,float sy,float offset,float w,float h,float horizon,float* u,float* v) {
+ float camera=((sx-offset)/w-0.5f)*1.12f;
+ float ray=p->angle+atanf(camera);
+ float dy=fabsf(sy-horizon);
+ if(dy<1.0f)dy=1.0f;
+ float distance=(0.5f*(h*0.72f))/dy;
+ float wx=p->x+cosf(ray)*distance;
+ float wy=p->y+sinf(ray)*distance;
+ *u=wx;*v=wy;
+}
+static void DrawMode7FloorCeiling(Player* p,float offset,float w,float h,float horizon) {
+ int x,y;
+ const float xs=8.0f,ys=4.0f;
+ g_texVertCount=0;
+ for(y=0;y+ys<horizon;y+=(int)ys) {
+  for(x=0;x<(int)w;x+=(int)xs) {
+   float u0,v0,u1,v1;
+   float x1=(float)x+xs;if(x1>w)x1=w;
+   Mode7UV(p,offset+x,(float)y,offset,w,h,horizon,&u0,&v0);
+   Mode7UV(p,offset+x1,(float)y,offset,w,h,horizon,&u1,&v1);
+   AddTexturedQuad(offset+x,(float)y,offset+x1,(float)y+ys,u0,v0,u1,v1,0xffffffff);
+  }
+ }
+ y=((int)(horizon/ys)+1)*(int)ys;
+ for(;y+ys<=h;y+=(int)ys) {
+  for(x=0;x<(int)w;x+=(int)xs) {
+   float u0,v0,u1,v1;
+   float x1=(float)x+xs;if(x1>w)x1=w;
+   Mode7UV(p,offset+x,(float)y,offset,w,h,horizon,&u0,&v0);
+   Mode7UV(p,offset+x1,(float)y,offset,w,h,horizon,&u1,&v1);
+   AddTexturedQuad(offset+x,(float)y,offset+x1,(float)y+ys,u0,v0,u1,v1,0xffffffff);
+  }
+ }
+ FlushTextureBatch(g_floorTexture);
+}
+static void DrawTexturedWalls(Player* p,float offset,float w,float h,float horizon) {
+ int col,side;
+ g_texVertCount=0;
  for(col=0;col<(int)w;col+=4) {
   float camera=((float)col/w-0.5f)*1.12f;
   float ray=p->angle+atanf(camera);
@@ -325,10 +399,34 @@ static void DrawRaycast(Player* p,int enemyIndex,float offset,float w,float h) {
   if(corrected<0.05f)corrected=0.05f;
   float wallH=(h*0.72f)/corrected;
   if(wallH>h*1.5f)wallH=h*1.5f;
-  float top=horizon-wallH*0.5f;
-  DWORD c=side?0xff65717c:0xff9aa8b5;
-  c=Shade(c,1.0f/(1.0f+corrected*0.12f));
-  Rect(offset+(float)col,top,4.2f,wallH,c);
+  float top=horizon-wallH*0.5f,bottom=top+wallH;
+  float clipTop=top<0?0:top,clipBottom=bottom>h?h:bottom;
+  if(clipBottom<=clipTop)continue;
+  float hit=side==0?p->y+d*sinf(ray):p->x+d*cosf(ray);
+  hit-=floorf(hit);
+  if((side==0&&cosf(ray)>0)||(side==1&&sinf(ray)<0))hit=1.0f-hit;
+  float vt=(clipTop-top)/wallH,vb=(clipBottom-top)/wallH;
+  DWORD shade=Shade(0xffffffff,1.0f/(1.0f+corrected*0.12f));
+  AddTexturedQuad(offset+(float)col,clipTop,offset+(float)col+4.2f,clipBottom,hit,vt,hit+1.0f,vb,shade);
+ }
+ FlushTextureBatch(g_wallTexture);
+}
+static void DrawRaycast(Player* p,int enemyIndex,float offset,float w,float h) {
+ int col;
+ float horizon=h*0.49f;
+ Rect(offset,0,w,h,0xff263b55);
+ Rect(offset,horizon,w,h-horizon,0xff30302c);
+ if(g_floorTexture)DrawMode7FloorCeiling(p,offset,w,h,horizon);
+ if(g_wallTexture)DrawTexturedWalls(p,offset,w,h,horizon);
+ else {
+  for(col=0;col<(int)w;col+=4) {
+   int side;float camera=((float)col/w-0.5f)*1.12f,ray=p->angle+atanf(camera);
+   float d=RayDistance(p->x,p->y,ray,&side),corrected=d*cosf(ray-p->angle);
+   if(corrected<0.05f)corrected=0.05f;
+   float wallH=(h*0.72f)/corrected;if(wallH>h*1.5f)wallH=h*1.5f;
+   DWORD c=Shade(side?0xff65717c:0xff9aa8b5,1.0f/(1.0f+corrected*0.12f));
+   Rect(offset+(float)col,horizon-wallH*0.5f,4.2f,wallH,c);
+  }
  }
  Player* e=&g_p[enemyIndex];
  for(int m=0;m<64;m++)if(g_projectiles[m].active){Projectile* q=&g_projectiles[m];float dx=q->x-p->x,dy=q->y-p->y,d=sqrtf(dx*dx+dy*dy),a=NormAngle(atan2f(dy,dx)-p->angle);
@@ -341,8 +439,7 @@ static void DrawRaycast(Player* p,int enemyIndex,float offset,float w,float h) {
    else Rect(sx-size*.5f,horizon-size*.5f,size,size,c);
   }}
  if(e->alive) {
-  float dx=e->x-p->x,dy=e->y-p->y;
-  float d=sqrtf(dx*dx+dy*dy);
+  float dx=e->x-p->x,dy=e->y-p->y,d=sqrtf(dx*dx+dy*dy);
   float a=NormAngle(atan2f(dy,dx)-p->angle);
   float wall=RayDistance(p->x,p->y,atan2f(dy,dx),NULL);
   if(d<wall && fabsf(a)<0.72f) {
@@ -352,11 +449,9 @@ static void DrawRaycast(Player* p,int enemyIndex,float offset,float w,float h) {
    Rect(sx-size*0.22f,horizon-size*0.5f,size*0.44f,size,0xffd84b4b);
   }
  }
- // Crosshair
  float crossX=offset+w*0.5f+NormAngle(AimAngle(p,GetTickCount())-p->angle)*w/1.12f;
  Rect(crossX-9,horizon-1,18,2,0xffffffff);
  Rect(crossX-1,horizon-9,2,18,0xffffffff);
- // Weapon silhouette
  Rect(offset+w*0.5f-28,h-66,56,44,0xff111820);
  Rect(offset+w*0.5f-8,h-84,16,24,0xff202b36);
 }
@@ -491,6 +586,13 @@ static void Render() {
  }
  g_dev->Present(NULL,NULL,NULL,NULL);
 }
+static HRESULT InitTextures() {
+ HRESULT a=D3DXCreateTextureFromFileInMemory(g_dev,g_wallBmp,(UINT)sizeof(g_wallBmp),&g_wallTexture);
+ HRESULT b=D3DXCreateTextureFromFileInMemory(g_dev,g_floorCeilingBmp,(UINT)sizeof(g_floorCeilingBmp),&g_floorTexture);
+ if(FAILED(a))OutputDebugStringA("SplitFire360: embedded walls.bmp texture load failed\\n");
+ if(FAILED(b))OutputDebugStringA("SplitFire360: embedded floorceiling.bmp texture load failed\\n");
+ return FAILED(a)?a:b;
+}
 static HRESULT InitD3D() {
  D3DPRESENT_PARAMETERS pp;
  g_d3d=Direct3DCreate9(D3D_SDK_VERSION);
@@ -507,6 +609,7 @@ static HRESULT InitD3D() {
  if(SUCCEEDED(hr)) {
   hr=Init2DRenderer();
   if(FAILED(hr)) OutputDebugStringA("SplitFire360: renderer initialization failed\n");
+  else { HRESULT textureHr=InitTextures(); if(FAILED(textureHr))OutputDebugStringA("SplitFire360: one or more textures unavailable; raycast fallback enabled\\n"); }
  }
  if(FAILED(hr)) OutputDebugStringA("SplitFire360: Direct3D device initialization failed\n");
  return hr;
