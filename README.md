@@ -1,6 +1,6 @@
 # SplitFire 360
 
-A native Xbox 360 two-player split-screen arena shooter. It uses XDK/Direct3D 9 primitives and has no external art or audio assets.
+A native Xbox 360 two-player split-screen arena shooter. It uses XDK/Direct3D 9 and embeds its wall and floor/ceiling textures in the executable, so no loose asset files are needed at runtime.
 
 ## Menus and maps
 
@@ -92,6 +92,10 @@ Elemental payloads:
 Some attack types have their own delivery mechanics: Fireballs add a small impact splash, Earth Shotguns fire five pellets, Lightning Lasers are exceptionally fast and narrow, Air Discs can bounce once, and Nature Thorn Bursts fire three projectiles. Wildcards can further alter projectile count, speed, size, wall behavior, or impact effects.
 
 The current magazine is five shots, with B to reload. Both players have 100 health. Crafting replaces the previous random three-card death-upgrade draft.
+
+## Raycast rendering
+
+Raycast mode uses the embedded `walls.bmp` image for wall surfaces, with texture coordinates taken from each ray's wall-hit position and distance-based side shading. The embedded `floorceiling.bmp` image is mapped onto both the floor and ceiling using a scanline-based Mode 7-style perspective projection. The two 64×64, 24-bit BMPs are compiled into `src/textures.h`, so the XEX carries the artwork and does not depend on the current working directory or separate deployed BMP files. Top-down 2D mode is unchanged.
 
 ## Controls
 
