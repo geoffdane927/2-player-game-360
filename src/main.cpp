@@ -208,9 +208,8 @@ static void UpdatePlayer(int n,DWORD now,float dt) {
  float lx=pad->sThumbLX/32767.0f,ly=pad->sThumbLY/32767.0f;
  float rx=pad->sThumbRX/32767.0f,ry=pad->sThumbRY/32767.0f;
  if(fabsf(lx)<0.18f)lx=0; if(fabsf(ly)<0.18f)ly=0;
- if(fabsf(rx)<0.22f)rx=0; if(fabsf(ry)<0.22f)ry=0;
- float turn=rx;
- p->angle=NormAngle(p->angle+turn*2.4f*dt);
+ if(fabsf(rx)<0.22f && fabsf(ry)<0.22f) { rx=0; ry=0; }
+ if(rx!=0 || ry!=0)p->angle=atan2f(-ry,rx);
  float forward=ly;
  float strafe=lx;
  float nx=p->x+(cosf(p->angle)*forward-sinf(p->angle)*strafe)*3.2f*dt;
