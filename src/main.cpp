@@ -404,6 +404,34 @@ static void DrawMode7Ceiling(Player* p,float offset,float w,float h,float horizo
  }
  FlushTextureBatch(g_floorTexture);
 }
+static void DrawMode7Floor(Player* p,float offset,float w,float h,float horizon) {
+ // Match the ceiling's coarse 16x8 tiling. The old floor pass used 8x4
+ // tiles, producing four times as many quads for no useful visual gain.
+ const float tileW=16.0f,tileH=8.0f;
+ int x,y;
+ if(!g_floorTexture || !g_texturePixelShader || w<=0.0f || horizon>=h)return;
+ g_batchTexture=g_floorTexture;
+ g_texVertCount=0;
+ for(y=(int)horizon;y<(int)h;y+=(int)tileH) {
+  float y0=(float)y;
+  if(y0<horizon)y0=horizon;
+  float y1=y0+tileH;
+  if(y1>h)y1=h;
+  for(x=0;x<(int)w;x+=(int)tileW) {
+   float x0=(float)x;
+   float x1=x0+tileW;
+   if(x1>w)x1=w;
+   float u00,v00,u10,v10,u01,v01,u11,v11;
+   Mode7UV(p,offset+x0,y0,offset,w,h,horizon,&u00,&v00);
+   Mode7UV(p,offset+x1,y0,offset,w,h,horizon,&u10,&v10);
+   Mode7UV(p,offset+x0,y1,offset,w,h,horizon,&u01,&v01);
+   Mode7UV(p,offset+x1,y1,offset,w,h,horizon,&u11,&v11);
+   AddTexturedQuad4(offset+x0,y0,offset+x1,y1,
+                    u00,v00,u10,v10,u01,v01,u11,v11,0xffffffff);
+  }
+ }
+ FlushTextureBatch(g_floorTexture);
+}
 static void DrawMode7FloorCeiling(Player* p,float offset,float w,float h,float horizon) {
  int x,y;
  const float xs=8.0f,ys=4.0f;
@@ -465,8 +493,10 @@ static void DrawRaycast(Player* p,int enemyIndex,float offset,float w,float h) {
  Rect(offset,0,w,h,0xff263b55);
  Rect(offset,horizon,w,h-horizon,0xff30302c);
  // Render the ceiling first so the wall columns naturally cover its lower edge.
- if(g_floorTexture && g_texturePixelShader)
+ if(g_floorTexture && g_texturePixelShader) {
   DrawMode7Ceiling(p,offset,w,h,horizon);
+  DrawMode7Floor(p,offset,w,h,horizon);
+ }
  // Textured walls remain the primary raycast pass; solid walls are the fallback.
  if(g_wallTexture && g_texturePixelShader) {
   DrawTexturedWalls(p,offset,w,h,horizon);
