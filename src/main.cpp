@@ -3,6 +3,7 @@
 #include <d3d9.h>
 #include <math.h>
 #include <string.h>
+#include <stdio.h>
 
 #pragma comment(lib, "xapilib.lib")
 #pragma comment(lib, "d3d9.lib")
@@ -298,6 +299,11 @@ static void DrawHealth(Player* p,float offset,float w) {
  Rect(offset+14,12,(w-28)*(p->hp/100.0f),10,p->hp>35?0xff38c878:0xffe34c4c);
  Rect(offset+14,27,(w-28)*(p->ammo/(float)WeaponMag(p->weapon)),5,0xffe5c15c);
  DrawString(p->weapon==WEAPON_SHOTGUN?"SHOTGUN":(p->weapon==WEAPON_SNIPER?"SNIPER":"ASSAULT RIFLE"),offset+14,42,2.0f,0xffffffff);
+ {
+  char ammoText[12];
+  sprintf(ammoText,"%d",p->ammo);
+  DrawString(ammoText,offset+14,57,2.0f,0xffe5c15c);
+ }
 }
 static void DrawMenuPanel(int n,float offset,float w,float h) {
  Player* p=&g_p[n];
@@ -323,6 +329,7 @@ static void DrawMenuPanel(int n,float offset,float w,float h) {
  DrawString(p->ready?"READY":"PRESS A TO READY",offset+65,540,3.0f,0xffffffff);
  DrawString("Y SWITCH VIEW",offset+65,575,2.0f,0xffaab8c5);
  DrawString("DPAD SELECT WEAPON",offset+65,595,2.0f,0xffaab8c5);
+ DrawString("LS MOVE RS TURN RT FIRE B RELOAD",offset+65,625,2.0f,0xffaab8c5);
 }
 static void DrawPlayerView(int n,float x,float w) {
  Player* p=&g_p[n];
