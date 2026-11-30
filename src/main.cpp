@@ -106,19 +106,11 @@ static int g_editorX=1, g_editorY=1;
 static int g_customMapReady=0;
 static char g_customMap[MAP_H][MAP_W+1];
 
-enum { WEAPON_PISTOL=0, WEAPON_SHOTGUN=1, WEAPON_AR=2, WEAPON_SNIPER=3 };
-struct Player {
- float x,y,angle;
- int hp, weapon, ammo, reserve;
- int mode, ready, alive;
- DWORD nextShot, respawnAt, reloadAt;
- int reloading;
- int draftPending,cardChoice,cardOptions[3],cardCount;
- int mineLayer,wobblyAim,armor,vampire,piercing,regen,knockback,burst,explosive,shield,lifeSteal;
- int magBonus,extraLife,freeze,freezeShot,homing,deathBomb,rapidReload,scavenger,maxHp;
- float damageMult,moveMult,fireMult;
- DWORD lastRegen;
-};
+enum { ELEMENT_FIRE=0,ELEMENT_WATER,ELEMENT_EARTH,ELEMENT_AIR,ELEMENT_LIGHTNING,ELEMENT_ICE,ELEMENT_NATURE,ELEMENT_SHADOW,ELEMENT_COUNT };
+enum { WILD_NONE=0,WILD_OVERCHARGE,WILD_SPLIT,WILD_SEEKING,WILD_HEAVY,WILD_RAPID,WILD_PIERCE,WILD_FAN,WILD_COUNT };
+struct Player { float x,y,angle;int hp,ammo,reserve,mode,ready,alive;DWORD nextShot,respawnAt,reloadAt;int reloading,draftPending,craftSlot,attackType,elementType,wildcardType,maxHp,freeze,slow;float damageMult,moveMult,fireMult;DWORD lastRegen; };
+struct Projectile { float x,y,vx,vy,radius;int owner,damage,element,active,wildcard,pierced;DWORD born,life; };
+
 struct Pad {
  XINPUT_STATE state;
  WORD oldButtons;
@@ -127,8 +119,8 @@ static Player g_p[2];
 static Pad g_pad[2];
 static DWORD g_lastTick=0;
 struct Mine { float x,y; int owner,damage,active; DWORD born; };
-static Mine g_mines[24];
 static DWORD g_rng=0x51f15e3d;
+static Projectile g_projectiles[64];
 
 struct Vtx { float x,y,z,w; float r,g,b,a; };
 static void Rect(float x,float y,float w,float h,DWORD c) {
@@ -183,37 +175,9 @@ static float NormAngle(float a) {
 static int HitWall(float x,float y) {
  return IsWall((int)floorf(x),(int)floorf(y));
 }
-static void ResetPlayer(int n) {
- Player* p=&g_p[n];
- p->x=(n==0)?1.5f:14.5f;
- p->y=(n==0)?1.5f:14.5f;
- p->angle=(n==0)?0.65f:-2.5f;
- p->hp=p->maxHp>0?p->maxHp:100; p->alive=1; p->ammo=5+p->magBonus; p->reserve=999;
- p->reloading=0; p->reloadAt=0; p->nextShot=0;
- p->draftPending=0; p->cardChoice=0; p->cardCount=0; p->lastRegen=GetTickCount();
-}
-static void InitGame() {
- int i;
- for(i=0;i<2;i++) {
-  ZeroMemory(&g_p[i],sizeof(Player));
-  g_p[i].weapon=WEAPON_PISTOL; g_p[i].mode=0; g_p[i].ready=0;
-  g_p[i].damageMult=1.0f; g_p[i].moveMult=1.0f; g_p[i].fireMult=1.0f; g_p[i].maxHp=100;
-  ResetPlayer(i);
- }
- g_state=STATE_MAIN_MENU; g_menuChoice=0; g_mapChoice=0; g_rng=GetTickCount()^0x51f15e3d;
- ResetCustomMap(); LoadMap(0);
-}
-static void StartNewRun() {
- int i;
- for(i=0;i<2;i++) {
-  int mode=g_p[i].mode;
-  ZeroMemory(&g_p[i],sizeof(Player));
-  g_p[i].weapon=WEAPON_PISTOL;g_p[i].mode=mode;
-  g_p[i].damageMult=1.0f;g_p[i].moveMult=1.0f;g_p[i].fireMult=1.0f;g_p[i].maxHp=100;
-  ResetPlayer(i);
- }
- ZeroMemory(g_mines,sizeof(g_mines));
-}
+static void ResetPlayer(int n){Player* p=&g_p[n];p->x=n==0?1.5f:14.5f;p->y=n==0?1.5f:14.5f;p->angle=n==0?0.65f:-2.5f;p->hp=p->maxHp>0?p->maxHp:100;p->alive=1;p->ammo=5;p->reserve=999;p->reloading=0;p->reloadAt=0;p->nextShot=0;p->draftPending=0;p->craftSlot=0;p->lastRegen=GetTickCount();}
+static void InitGame(){int i;for(i=0;i<2;i++){ZeroMemory(&g_p[i],sizeof(Player));g_p[i].mode=0;g_p[i].ready=0;g_p[i].damageMult=1;g_p[i].moveMult=1;g_p[i].fireMult=1;g_p[i].maxHp=100;g_p[i].attackType=ELEMENT_FIRE;g_p[i].elementType=ELEMENT_FIRE;g_p[i].wildcardType=WILD_NONE;ResetPlayer(i);}g_state=STATE_MAIN_MENU;g_menuChoice=0;g_mapChoice=0;g_rng=GetTickCount()^0x51f15e3d;ResetCustomMap();LoadMap(0);ZeroMemory(g_projectiles,sizeof(g_projectiles));}
+static void StartNewRun(){int i;for(i=0;i<2;i++){int mode=g_p[i].mode;ZeroMemory(&g_p[i],sizeof(Player));g_p[i].mode=mode;g_p[i].damageMult=1;g_p[i].moveMult=1;g_p[i].fireMult=1;g_p[i].maxHp=100;g_p[i].attackType=ELEMENT_FIRE;g_p[i].elementType=ELEMENT_FIRE;g_p[i].wildcardType=WILD_NONE;ResetPlayer(i);}ZeroMemory(g_projectiles,sizeof(g_projectiles));}
 static int Pressed(int n, WORD mask) {
  return (g_pad[n].state.Gamepad.wButtons & mask) && !(g_pad[n].oldButtons & mask);
 }
@@ -232,28 +196,7 @@ static void ReadPads() {
   XInputGetState((DWORD)i,&g_pad[i].state);
  }
 }
-static void CycleWeapon(Player* p,int dir) {
- p->weapon=(p->weapon+dir+3)%3;
- p->ammo=(p->weapon==WEAPON_SHOTGUN)?8:((p->weapon==WEAPON_AR)?30:5);
- p->reserve=(p->weapon==WEAPON_SHOTGUN)?32:((p->weapon==WEAPON_AR)?120:20);
- p->reloading=0;
-}
-static int WeaponMag(int w) { return 5; }
-static DWORD WeaponDelay(int w) { return (DWORD)(420.0f); }
-static void StartReload(Player* p,DWORD now) {
- if(!p->reloading && p->ammo<WeaponMag(p->weapon)+p->magBonus && p->reserve>0) {
-  p->reloading=1;
-  p->reloadAt=now+(p->rapidReload?0:1100);
- }
-}
-static void UpdateReload(Player* p,DWORD now) {
- if(p->reloading && (LONG)(now-p->reloadAt)>=0) {
-  int need=WeaponMag(p->weapon)+p->magBonus-p->ammo;
-  if(need>p->reserve)need=p->reserve;
-  p->ammo+=need; p->reserve-=need; p->reloading=0;
- }
-}
-static float RayDistance(float x,float y,float a,int* wallType) {
+static int WeaponMag(int w){return 5;}static DWORD WeaponDelay(int w){return 420;}static void StartReload(Player* p,DWORD now){if(!p->reloading&&p->ammo<5&&p->reserve>0){p->reloading=1;p->reloadAt=now+1100;}}static void UpdateReload(Player* p,DWORD now){if(p->reloading&&(LONG)(now-p->reloadAt)>=0){int need=5-p->ammo;if(need>p->reserve)need=p->reserve;p->ammo+=need;p->reserve-=need;p->reloading=0;}}static float RayDistance(float x,float y,float a,int* wallType) {
  float dx=cosf(a),dy=sinf(a);
  int mapX=(int)floorf(x),mapY=(int)floorf(y);
  float deltaX=(dx==0)?1e30f:fabsf(1.0f/dx);
@@ -277,185 +220,34 @@ static int CanSee(Player* a,Player* b) {
  float wall=RayDistance(a->x,a->y,atan2f(dy,dx),NULL);
  return d<wall+0.02f;
 }
-static unsigned int RandNext() { g_rng^=g_rng<<13; g_rng^=g_rng>>17; g_rng^=g_rng<<5; return g_rng; }
-static const char* g_cardNames[24]={
- "MINE LAYER","WOBBLY SIGHTS","GLASS CANNON","SPEED DEMON","HEAVY CALIBER","QUICKDRAW",
- "EXTENDED MAG","VITALITY","KEVLAR","VAMPIRE","WALL PIERCER","FROST SHOT",
- "KNOCKBACK","REGENERATOR","BURST FIRE","BLAST MINE","ENERGY SHIELD","LAST STAND",
- "HOMING ROUND","DEATH BOMB","RAPID RELOAD","SCAVENGER","DOUBLE TROUBLE","ADRENALINE"
-};
-static const char* g_cardDesc[24]={
- "HALF BULLET DAMAGE; SHOT PLANTS A VISIBLE MINE", "AIM WANDERS 30 DEGREES; DEAL DOUBLE DAMAGE",
- "DEAL 2X DAMAGE; MAX HEALTH FALLS TO 65", "MOVE 45 PERCENT FASTER", "DEAL 50 PERCENT MORE DAMAGE",
- "FIRE 35 PERCENT FASTER", "MAGAZINE HOLDS 8 SHOTS", "MAX HEALTH INCREASES TO 150",
- "TAKE HALF DAMAGE", "HEAL FOR 20 PERCENT OF DAMAGE DEALT", "BULLETS PASS THROUGH WALLS",
- "HITS SLOW THE ENEMY", "HITS SHOVE THE ENEMY BACK", "REGENERATE 3 HEALTH EACH SECOND",
- "EACH SHOT FIRES A QUICK FOLLOWUP", "MINES HAVE A LARGER BLAST", "BLOCK THE NEXT HIT AFTER RESPAWN",
- "SURVIVE ONE LETHAL HIT PER LIFE", "BULLETS CURVE TOWARD THE ENEMY", "DROP A MINE WHEN YOU DIE",
- "RELOAD INSTANTLY", "KILLS REFILL YOUR MAGAZINE", "BULLETS DEAL 25 PERCENT EXTRA DAMAGE",
- "MOVING QUICKLY BUILDS BONUS DAMAGE"
-};
-static void MakeDraft(Player* p) {
- int i,j;
- p->cardCount=3; p->cardChoice=0;
- for(i=0;i<3;i++) {
-  int id;
-  do { id=(int)(RandNext()%24); for(j=0;j<i;j++)if(p->cardOptions[j]==id)break; } while(j<i);
-  p->cardOptions[i]=id;
- }
- p->draftPending=1;
-}
-static void ApplyCard(Player* p,int id) {
- switch(id) {
- case 0:p->mineLayer=1;break;
- case 1:p->wobblyAim=1;p->damageMult*=2.0f;break;
- case 2:p->damageMult*=2.0f;p->maxHp=65;p->hp=65;break;
- case 3:p->moveMult*=1.45f;break;
- case 4:p->damageMult*=1.5f;break;
- case 5:p->fireMult*=1.55f;break;
- case 6:p->magBonus+=3;p->ammo+=3;break;
- case 7:p->maxHp+=50;p->hp+=50;if(p->hp>p->maxHp)p->hp=p->maxHp;break;
- case 8:p->armor=1;break;
- case 9:p->vampire=1;break;
- case 10:p->piercing=1;break;
- case 11:p->freezeShot=1;break;
- case 12:p->knockback=1;break;
- case 13:p->regen=1;break;
- case 14:p->burst=1;break;
- case 15:p->explosive=1;break;
- case 16:p->shield=1;break;
- case 17:p->extraLife=1;break;
- case 18:p->homing=1;break;
- case 19:p->deathBomb=1;break;
- case 20:p->rapidReload=1;break;
- case 21:p->scavenger=1;break;
- case 22:p->damageMult*=1.25f;p->burst=1;break;
- case 23:p->moveMult*=1.2f;p->damageMult*=1.2f;break;
- }
- p->draftPending=0;
- p->alive=1;
- p->hp=p->maxHp>0?p->maxHp:100;
- p->x=(p==&g_p[0])?1.5f:14.5f; p->y=(p==&g_p[0])?1.5f:14.5f;
- p->ammo=WeaponMag(p->weapon)+p->magBonus; p->reloading=0; p->nextShot=0;
- if(p->shield)p->shield=2;
-}
-static void Damage(Player* p,int amount,DWORD now) {
- if(p->shield>0) { p->shield=0; return; }
- if(p->armor)amount=(amount+1)/2;
- p->hp-=amount;
- if(p->hp<=0) {
-  if(p->extraLife) { p->extraLife=0; p->hp=1; return; }
-  p->hp=0; p->alive=0;
-  if(p->deathBomb) {
-   int i; for(i=0;i<24;i++)if(g_mines[i].active && g_mines[i].owner==(int)(p-&g_p[0])) { g_mines[i].active=0; }
-   for(i=0;i<24;i++)if(!g_mines[i].active) { g_mines[i].x=p->x;g_mines[i].y=p->y;g_mines[i].owner=(int)(p-&g_p[0]);g_mines[i].damage=45;g_mines[i].active=1;g_mines[i].born=now;break; }
-  }
-  MakeDraft(p);
- }
-}
-static void Shoot(int n,DWORD now) {
- Player* p=&g_p[n]; Player* enemy=&g_p[1-n];
- if(!p->alive||p->draftPending||p->reloading||(LONG)(now-p->nextShot)<0)return;
- if(p->ammo<=0){StartReload(p,now);return;}
- p->ammo--;
- p->nextShot=now+(DWORD)(WeaponDelay(p->weapon)/p->fireMult);
- // Shots can still plant mines while the opponent is choosing a card.
- float dx=enemy->x-p->x,dy=enemy->y-p->y;
- float dist=sqrtf(dx*dx+dy*dy);
- float target=atan2f(dy,dx);
- float aim=p->angle;
- if(p->wobblyAim)aim=NormAngle(aim+sinf((float)now*0.012f+(float)(p-&g_p[0])*2.3f)*0.523599f);
- float diff=fabsf(NormAngle(target-aim));
- float wall=RayDistance(p->x,p->y,aim,NULL);
- int hit=(enemy->alive && dist<wall && diff<(p->homing?0.32f:0.10f));
- if(enemy->alive && p->piercing && diff<0.10f)hit=1;
- if(hit) {
-  int damage=(int)(20.0f*p->damageMult);
-  if(p->mineLayer)damage=(damage+1)/2;
-  if(p->homing)damage=(int)(damage*1.15f);
-  Damage(enemy,damage,now);
-  if(p->vampire) { p->hp+=damage/5;if(p->hp>p->maxHp)p->hp=p->maxHp; }
-  if(p->freezeShot)enemy->freeze=90;
-  if(p->knockback) { enemy->x+=cosf(target)*0.35f;enemy->y+=sinf(target)*0.35f; }
-  if(p->scavenger && !enemy->alive)p->ammo=WeaponMag(p->weapon)+p->magBonus;
- }
- if(p->mineLayer || p->explosive) {
-  int i; float place=dist<5.0f?dist:5.0f;
-  float wallDistance=RayDistance(p->x,p->y,aim,NULL);
-  if(place>wallDistance-0.15f)place=wallDistance-0.15f;
-  if(place>0.45f) {
-  for(i=0;i<24;i++)if(!g_mines[i].active) {
-   g_mines[i].x=p->x+cosf(aim)*place;g_mines[i].y=p->y+sinf(aim)*place;
-   g_mines[i].owner=n;g_mines[i].damage=(int)(10.0f*p->damageMult);g_mines[i].active=1;g_mines[i].born=now;break;
-  }
-  }
- }
- if(p->burst && hit && enemy->alive)Damage(enemy,10,now);
+static const char* g_elementNames[ELEMENT_COUNT]={"FIRE","WATER","EARTH","AIR","LIGHTNING","ICE","NATURE","SHADOW"};
+static const char* g_attackNames[ELEMENT_COUNT]={"FIREBALL","WATER STREAM","STONE BOLT","WIND SLASH","LIGHTNING ARC","ICE SHARD","THORN DART","VOID ORB"};
+static const char* g_attackDesc[ELEMENT_COUNT]={"Heavy ball; medium speed and a large hitbox","Very fast stream; short cooldown and narrow hitbox","Slow, heavy rock with high impact damage and a large hitbox","Fast cutting blade with a thin hitbox and long travel","Extremely fast bolt with a precise, tiny hitbox","Balanced shard with a medium hitbox and reliable speed","Quick thorn dart; accurate and efficient","Slow dark orb; heavy damage and a generous hitbox"};
+static const char* g_elementDesc[ELEMENT_COUNT]={"Burning payload: adds direct damage on impact","Soaking payload: reduces target movement speed briefly","Impact payload: knocks target backward on hit","Gale payload: pushes targets on impact","Shock payload: adds bonus direct damage","Frost payload: freezes target briefly","Life payload: restores a small amount of your health on hit","Void payload: steals a portion of the damage dealt"};
+static const char* g_wildNames[WILD_COUNT]={"NONE","OVERCHARGE","SPLIT SHOT","SEEKER","HEAVY CORE","RAPID CAST","PIERCING","FAN CAST"};
+static const char* g_wildDesc[WILD_COUNT]={"No wildcard penalty or bonus","30% more damage, but projectiles travel 25% slower","Fire 3 projectiles, but each deals 45% less damage","Projectiles bend toward the enemy, but deal 25% less damage","50% larger hitbox and 20% more damage, but 35% slower","Fire 40% faster, but deal 25% less damage","Pass through one wall tile, but deal 35% less damage","Fire a 3-shot spread, but each projectile deals 40% less damage"};
+static DWORD ElementColor(int e){static const DWORD c[ELEMENT_COUNT]={0xffff7138,0xff42c9f5,0xffb58a58,0xffd9efff,0xffffff45,0xff8be7ff,0xff69d66b,0xffb56bdf};return c[(e+ELEMENT_COUNT)%ELEMENT_COUNT];}
+static const char* CraftName(Player* p){if(p->attackType==ELEMENT_WATER&&p->elementType==ELEMENT_FIRE)return "FIRE BREATH";if(p->attackType==ELEMENT_FIRE&&p->elementType==ELEMENT_WATER)return "WATER BALL";return g_attackNames[p->attackType];}
+static void FinishCraft(Player* p){p->draftPending=0;p->alive=1;p->hp=p->maxHp>0?p->maxHp:100;p->x=p==&g_p[0]?1.5f:14.5f;p->y=p==&g_p[0]?1.5f:14.5f;p->ammo=5;p->reloading=0;p->nextShot=0;p->freeze=0;p->slow=0;}
+static void CraftInput(Player* p,int n){if(Pressed(n,XINPUT_GAMEPAD_DPAD_LEFT))p->craftSlot=(p->craftSlot+2)%3;if(Pressed(n,XINPUT_GAMEPAD_DPAD_RIGHT))p->craftSlot=(p->craftSlot+1)%3;if(Pressed(n,XINPUT_GAMEPAD_DPAD_UP)||Pressed(n,XINPUT_GAMEPAD_DPAD_DOWN)){int d=Pressed(n,XINPUT_GAMEPAD_DPAD_UP)?1:-1;if(p->craftSlot==0)p->attackType=(p->attackType+d+ELEMENT_COUNT)%ELEMENT_COUNT;else if(p->craftSlot==1)p->elementType=(p->elementType+d+ELEMENT_COUNT)%ELEMENT_COUNT;else p->wildcardType=(p->wildcardType+d+WILD_COUNT)%WILD_COUNT;}if(PressA(n))FinishCraft(p);}
+static void Damage(Player* p,int amount,DWORD now){p->hp-=amount;if(p->hp<=0){p->hp=0;p->alive=0;p->draftPending=1;p->craftSlot=0;}}
+static void SpawnProjectile(Player* p,int n,DWORD now,float angle,float speed,float radius,int damage,int element,int life,int wildcard){int i;for(i=0;i<64;i++)if(!g_projectiles[i].active){Projectile* q=&g_projectiles[i];q->x=p->x+cosf(angle)*0.28f;q->y=p->y+sinf(angle)*0.28f;q->vx=cosf(angle)*speed;q->vy=sinf(angle)*speed;q->radius=radius;q->damage=damage;q->element=element;q->owner=n;q->born=now;q->life=life;q->wildcard=wildcard;q->pierced=0;q->active=1;break;}}
+static void Shoot(int n,DWORD now){Player* p=&g_p[n];if(!p->alive||p->draftPending||p->reloading||(LONG)(now-p->nextShot)<0)return;if(p->ammo<=0){StartReload(p,now);return;}p->ammo--;int a=p->attackType,e=p->elementType,w=p->wildcardType;float speed=5,radius=0.16f,cooldown=420;int damage=20,life=1800;
+ switch(a){case ELEMENT_FIRE:speed=5;radius=.19f;damage=20;cooldown=430;life=1900;break;case ELEMENT_WATER:speed=9;radius=.10f;damage=13;cooldown=180;life=1050;break;case ELEMENT_EARTH:speed=3.8f;radius=.25f;damage=28;cooldown=650;life=2300;break;case ELEMENT_AIR:speed=10;radius=.09f;damage=12;cooldown=250;life=1200;break;case ELEMENT_LIGHTNING:speed=13;radius=.07f;damage=17;cooldown=500;life=1100;break;case ELEMENT_ICE:speed=7;radius=.13f;damage=17;cooldown=420;life=1600;break;case ELEMENT_NATURE:speed=6.5f;radius=.10f;damage=16;cooldown=360;life=1600;break;case ELEMENT_SHADOW:speed=4.8f;radius=.21f;damage=23;cooldown=560;life=2000;break;}
+ if(e==ELEMENT_LIGHTNING)damage+=4;if(e==ELEMENT_FIRE)damage+=2;if(a==ELEMENT_WATER&&e==ELEMENT_FIRE){speed=11.5f;radius=.12f;damage=11;cooldown=105;life=650;}if(a==ELEMENT_FIRE&&e==ELEMENT_WATER){speed=6;radius=.20f;damage=18;cooldown=390;}
+ if(w==WILD_OVERCHARGE){damage=(int)(damage*1.3f);speed*=.75f;}if(w==WILD_SPLIT||w==WILD_FAN)damage=(int)(damage*(w==WILD_SPLIT?.55f:.60f));if(w==WILD_SEEKING)damage=(int)(damage*.75f);if(w==WILD_HEAVY){radius*=1.5f;damage=(int)(damage*1.2f);speed*=.65f;}if(w==WILD_RAPID){damage=(int)(damage*.75f);cooldown*=.60f;}if(w==WILD_PIERCE)damage=(int)(damage*.65f);
+ if(p->freeze>0)return;p->nextShot=now+(DWORD)(cooldown/p->fireMult);if(w==WILD_SPLIT||w==WILD_FAN){float spread=w==WILD_SPLIT?.12f:.22f;SpawnProjectile(p,n,now,p->angle-spread,speed,radius,damage,e,life,w);SpawnProjectile(p,n,now,p->angle,speed,radius,damage,e,life,w);SpawnProjectile(p,n,now,p->angle+spread,speed,radius,damage,e,life,w);}else SpawnProjectile(p,n,now,p->angle,speed,radius,damage,e,life,w);}
 
-}
-static void UpdatePlayer(int n,DWORD now,float dt) {
- Player* p=&g_p[n];
- XINPUT_GAMEPAD* pad=&g_pad[n].state.Gamepad;
- if(g_state==STATE_WEAPON_SELECT) {
-  if(PressY(n))p->mode=1-p->mode;
-  if(PressA(n))p->ready=1;
-  return;
- }
- if(g_state!=STATE_MATCH)return;
- if(!p->alive) {
-  if(p->draftPending) {
-   if(Pressed(n,XINPUT_GAMEPAD_DPAD_LEFT))p->cardChoice=(p->cardChoice+2)%3;
-   if(Pressed(n,XINPUT_GAMEPAD_DPAD_RIGHT))p->cardChoice=(p->cardChoice+1)%3;
-   if(PressA(n))ApplyCard(p,p->cardOptions[p->cardChoice]);
-  }
-  return;
- }
- if(PressY(n))p->mode=1-p->mode;
- if(p->freeze>0)p->freeze--;
- if(p->regen && (DWORD)(now-p->lastRegen)>=1000) { if(p->hp<p->maxHp) { p->hp+=3;if(p->hp>p->maxHp)p->hp=p->maxHp; } p->lastRegen=now; }
- if(PressB(n))StartReload(p,now);
- UpdateReload(p,now);
- float lx=pad->sThumbLX/32767.0f,ly=pad->sThumbLY/32767.0f;
- float rx=pad->sThumbRX/32767.0f,ry=pad->sThumbRY/32767.0f;
- if(fabsf(lx)<0.18f)lx=0; if(fabsf(ly)<0.18f)ly=0;
- if(fabsf(rx)<0.22f && fabsf(ry)<0.22f) { rx=0; ry=0; }
- float nx,ny;
- if(p->mode==0) {
-  // Raycast mode: horizontal right-stick movement turns the player.
-  p->angle=NormAngle(p->angle+rx*2.8f*dt);
-  float slow=p->freeze?0.55f:1.0f;
-  nx=p->x+(cosf(p->angle)*ly-sinf(p->angle)*lx)*3.2f*dt*p->moveMult*slow;
-  ny=p->y+(sinf(p->angle)*ly+cosf(p->angle)*lx)*3.2f*dt*p->moveMult*slow;
- } else {
-  // 2D mode movement remains aligned to the map, regardless of aim.
-  if(rx!=0 || ry!=0)p->angle=atan2f(-ry,rx);
-  float slow=p->freeze?0.55f:1.0f;
-  nx=p->x+lx*3.2f*dt*p->moveMult*slow;
-  ny=p->y-ly*3.2f*dt*p->moveMult*slow;
- }
- if(!HitWall(nx+((nx>p->x)?0.20f:-0.20f),p->y))p->x=nx;
- if(!HitWall(p->x,ny+((ny>p->y)?0.20f:-0.20f)))p->y=ny;
- if(TriggerDown(n))Shoot(n,now);
-}
-static void UpdateMines(DWORD now) {
- int i,n;
- for(i=0;i<24;i++)if(g_mines[i].active) {
-  for(n=0;n<2;n++)if(n!=g_mines[i].owner && g_p[n].alive) {
-   float dx=g_p[n].x-g_mines[i].x,dy=g_p[n].y-g_mines[i].y;
-   float triggerRadius=g_p[g_mines[i].owner].explosive?0.95f:0.58f;
-   if(sqrtf(dx*dx+dy*dy)<triggerRadius && (DWORD)(now-g_mines[i].born)>450) {
-    int damage=g_mines[i].damage;
-    if(g_p[g_mines[i].owner].explosive)damage=(int)(damage*1.8f);
-    Damage(&g_p[n],damage,now);g_mines[i].active=0;break;
-   }
-  }
-  if(g_mines[i].active && (DWORD)(now-g_mines[i].born)>18000)g_mines[i].active=0;
- }
-}
-static float AimAngle(Player* p,DWORD now) {
- if(p->wobblyAim)return NormAngle(p->angle+sinf((float)now*0.012f+(float)(p-&g_p[0])*2.3f)*0.523599f);
- return p->angle;
-}
+static void UpdatePlayer(int n,DWORD now,float dt){Player* p=&g_p[n];XINPUT_GAMEPAD* pad=&g_pad[n].state.Gamepad;if(g_state==STATE_WEAPON_SELECT){if(PressY(n))p->mode=1-p->mode;if(PressA(n))p->ready=1;return;}if(g_state!=STATE_MATCH)return;if(!p->alive){if(p->draftPending)CraftInput(p,n);return;}if(PressY(n))p->mode=1-p->mode;if(p->freeze>0)p->freeze--;if(p->slow>0)p->slow--;if(PressB(n))StartReload(p,now);UpdateReload(p,now);float lx=pad->sThumbLX/32767.0f,ly=pad->sThumbLY/32767.0f,rx=pad->sThumbRX/32767.0f,ry=pad->sThumbRY/32767.0f;if(fabsf(lx)<.18f)lx=0;if(fabsf(ly)<.18f)ly=0;if(fabsf(rx)<.22f&&fabsf(ry)<.22f){rx=0;ry=0;}float nx,ny,slow=p->slow?.65f:1.0f;if(p->mode==0){p->angle=NormAngle(p->angle+rx*2.8f*dt);nx=p->x+(cosf(p->angle)*ly-sinf(p->angle)*lx)*3.2f*dt*slow;ny=p->y+(sinf(p->angle)*ly+cosf(p->angle)*lx)*3.2f*dt*slow;}else{if(rx!=0||ry!=0)p->angle=atan2f(-ry,rx);nx=p->x+lx*3.2f*dt*slow;ny=p->y-ly*3.2f*dt*slow;}if(p->freeze>0){nx=p->x;ny=p->y;}if(!HitWall(nx+((nx>p->x)?.20f:-.20f),p->y))p->x=nx;if(!HitWall(p->x,ny+((ny>p->y)?.20f:-.20f)))p->y=ny;if(TriggerDown(n))Shoot(n,now);}
+static void UpdateProjectiles(DWORD now,float dt){int i;for(i=0;i<64;i++)if(g_projectiles[i].active){Projectile* q=&g_projectiles[i];Player* target=&g_p[1-q->owner];float nx=q->x+q->vx*dt,ny=q->y+q->vy*dt;
+ if(q->wildcard==WILD_SEEKING&&target->alive){float desired=atan2f(target->y-q->y,target->x-q->x),cur=atan2f(q->vy,q->vx),turn=NormAngle(desired-cur),lim=2.2f*dt;if(turn>lim)turn=lim;if(turn<-lim)turn=-lim;cur=NormAngle(cur+turn);float sp=sqrtf(q->vx*q->vx+q->vy*q->vy);q->vx=cosf(cur)*sp;q->vy=sinf(cur)*sp;nx=q->x+q->vx*dt;ny=q->y+q->vy*dt;}
+ if((DWORD)(now-q->born)>q->life){q->active=0;continue;}if(HitWall(nx+q->radius,ny)||HitWall(nx-q->radius,ny)||HitWall(nx,ny+q->radius)||HitWall(nx,ny-q->radius)){if(q->wildcard==WILD_PIERCE&&!q->pierced){float sp=sqrtf(q->vx*q->vx+q->vy*q->vy);if(sp<.01f)sp=.01f;nx+=q->vx/sp*1.05f;ny+=q->vy/sp*1.05f;q->pierced=1;}else{q->active=0;continue;}}q->x=nx;q->y=ny;
+ if(target->alive){float dx=target->x-q->x,dy=target->y-q->y,rr=q->radius+.22f;if(dx*dx+dy*dy<rr*rr){int dmg=q->damage;if(q->element==ELEMENT_FIRE)dmg+=3;if(q->element==ELEMENT_LIGHTNING)dmg+=2;Damage(target,dmg,now);if(q->element==ELEMENT_WATER)target->slow=100;if(q->element==ELEMENT_ICE)target->freeze=75;
+ if(q->element==ELEMENT_EARTH||q->element==ELEMENT_AIR){float d=sqrtf(dx*dx+dy*dy);if(d<.001f)d=.001f;float push=q->element==ELEMENT_EARTH?.45f:.28f;float px=target->x+dx/d*push,py=target->y+dy/d*push;if(!HitWall(px,target->y))target->x=px;if(!HitWall(target->x,py))target->y=py;}
+ if(q->element==ELEMENT_NATURE||q->element==ELEMENT_SHADOW){Player* owner=&g_p[q->owner];owner->hp+=q->element==ELEMENT_NATURE?4:dmg/5;if(owner->hp>owner->maxHp)owner->hp=owner->maxHp;}q->active=0;}}}}
+
+static float AimAngle(Player* p,DWORD now){(void)now;return p->angle;}
+static void DrawProjectiles2D(float ox,float oy,float cell){int i;for(i=0;i<64;i++)if(g_projectiles[i].active){Projectile* q=&g_projectiles[i];float r=q->radius*cell;Rect(ox+q->x*cell-r,oy+q->y*cell-r,r*2,r*2,ElementColor(q->element));}}
 static void Draw2D(Player* p,int enemyIndex,float offset,float w,float h) {
  int x,y; float cell=((w<h-75.0f)?w:(h-75.0f))/MAP_H;
  float ox=offset+(w-MAP_W*cell)*0.5f,oy=38.0f;
@@ -464,10 +256,7 @@ static void Draw2D(Player* p,int enemyIndex,float offset,float w,float h) {
   DWORD c=IsWall(x,y)?0xff596777:0xff202e39;
   Rect(ox+x*cell,oy+y*cell,cell-1,cell-1,c);
  }
- for(int m=0;m<24;m++)if(g_mines[m].active) {
-  Rect(ox+g_mines[m].x*cell-cell*0.22f,oy+g_mines[m].y*cell-cell*0.22f,cell*0.44f,cell*0.44f,0xffffa52f);
-  Rect(ox+g_mines[m].x*cell-cell*0.08f,oy+g_mines[m].y*cell-cell*0.08f,cell*0.16f,cell*0.16f,0xffffef8a);
- }
+ DrawProjectiles2D(ox,oy,cell);
  Player* e=&g_p[enemyIndex];
  if(e->alive && CanSee(p,e)) {
   Rect(ox+e->x*cell-cell*0.18f,oy+e->y*cell-cell*0.18f,cell*0.36f,cell*0.36f,0xffff5555);
@@ -508,16 +297,7 @@ static void DrawRaycast(Player* p,int enemyIndex,float offset,float w,float h) {
   Rect(offset+(float)col,top,4.2f,wallH,c);
  }
  Player* e=&g_p[enemyIndex];
- for(int m=0;m<24;m++)if(g_mines[m].active) {
-  float dx=g_mines[m].x-p->x,dy=g_mines[m].y-p->y;
-  float d=sqrtf(dx*dx+dy*dy);
-  float a=NormAngle(atan2f(dy,dx)-p->angle);
-  if(d>0.15f && fabsf(a)<0.72f && d<RayDistance(p->x,p->y,atan2f(dy,dx),NULL)) {
-   float sx=offset+w*0.5f+(a/1.12f)*w;
-   float size=(h*0.20f)/d;if(size>h*0.18f)size=h*0.18f;
-   Rect(sx-size*0.5f,horizon-size*0.5f,size,size,0xffffa52f);
-  }
- }
+ for(int m=0;m<64;m++)if(g_projectiles[m].active){Projectile* q=&g_projectiles[m];float dx=q->x-p->x,dy=q->y-p->y,d=sqrtf(dx*dx+dy*dy),a=NormAngle(atan2f(dy,dx)-p->angle);if(d>.10f&&fabsf(a)<.72f&&d<RayDistance(p->x,p->y,atan2f(dy,dx),NULL)){float sx=offset+w*.5f+(a/1.12f)*w,size=(h*.15f)/d;if(size<4)size=4;if(size>h*.12f)size=h*.12f;Rect(sx-size*.5f,horizon-size*.5f,size,size,ElementColor(q->element));}}
  if(e->alive) {
   float dx=e->x-p->x,dy=e->y-p->y;
   float d=sqrtf(dx*dx+dy*dy);
@@ -562,55 +342,9 @@ static void DrawString(const char* text,float x,float y,float scale,DWORD color)
  }
 }
 
-static void DrawDraftPanel(Player* p,float offset,float w) {
- int i;
- DWORD accent=(p==&g_p[0])?0xff38bde8:0xffef9a45;
- Rect(offset+18,92,w-36,520,0xee101923);
- DrawString("CHOOSE AN UPGRADE",offset+36,108,3.0f,0xffffffff);
- for(i=0;i<3;i++) {
-  int id=p->cardOptions[i]; float y=170+i*135;
-  Rect(offset+30,y,w-60,112,i==p->cardChoice?accent:0xff344452);
-  DrawString(g_cardNames[id],offset+48,y+14,3.0f,0xffffffff);
-  DrawString(g_cardDesc[id],offset+48,y+58,1.65f,0xffe1e9ef);
- }
- DrawString("DPAD LEFT RIGHT SELECT A PICK",offset+34,590,2.0f,0xffe1e9ef);
-}
-static void DrawHealth(Player* p,float offset,float w) {
- Rect(offset+14,12,w-28,10,0xff343c45);
- float healthRatio=p->hp/(float)(p->maxHp>0?p->maxHp:100);
- if(healthRatio>1.0f)healthRatio=1.0f;
- Rect(offset+14,12,(w-28)*healthRatio,10,p->hp>35?0xff38c878:0xffe34c4c);
- Rect(offset+14,27,(w-28)*(p->ammo/(float)(WeaponMag(p->weapon)+p->magBonus)),5,0xffe5c15c);
- DrawString("PISTOL",offset+14,42,2.0f,0xffffffff);
- {
-  char ammoText[12];
-  sprintf(ammoText,"%d",p->ammo);
-  DrawString(ammoText,offset+14,57,2.0f,0xffe5c15c);
- }
-}
-static void DrawMenuPanel(int n,float offset,float w,float h) {
- Player* p=&g_p[n];
- DWORD accent=n==0?0xff38bde8:0xffef9a45;
- Rect(offset,0,w,h,0xff101923);
- Rect(offset+30,35,w-60,h-70,0xff1d2a36);
- Rect(offset+30,35,w-60,8,accent);
- DrawString(n==0?"PLAYER 1":"PLAYER 2",offset+65,65,5.0f,0xffffffff);
- DrawString("STARTER LOADOUT",offset+65,105,3.0f,0xffd5e0e8);
- // Three weapon cards
- Rect(offset+60,170,w-120,100,accent);
- DrawString("STARTER PISTOL",offset+90,195,5.0f,0xffffffff);
- DrawString("5 SHOTS 20 DAMAGE EACH",offset+90,235,2.5f,0xffffffff);
- // Mode selector
- Rect(offset+60,405,(w-140)*0.5f,48,p->mode==0?accent:0xff344452);
- DrawString("RAYCAST",offset+80,421,3.0f,0xffffffff);
- Rect(offset+80+(w-140)*0.5f,405,(w-140)*0.5f,48,p->mode==1?accent:0xff344452);
- DrawString("2D",offset+100+(w-140)*0.5f,421,4.0f,0xffffffff);
- Rect(offset+60,500,w-120,18,p->ready?0xff39c978:0xff5b6670);
- DrawString(p->ready?"READY":"PRESS A TO READY",offset+65,540,3.0f,0xffffffff);
- DrawString("Y SWITCH VIEW",offset+65,575,2.0f,0xffaab8c5);
- DrawString("START WITH PISTOL",offset+65,595,2.0f,0xffaab8c5);
- DrawString("LS MOVE RS TURN RT FIRE B RELOAD",offset+65,625,2.0f,0xffaab8c5);
-}
+static void DrawDraftPanel(Player* p,float offset,float w){int slot=p->craftSlot;DWORD accent=p==&g_p[0]?0xff38bde8:0xffef9a45;Rect(offset+16,82,w-32,548,0xee101923);DrawString("CRAFT YOUR PROJECTILE",offset+30,96,2.8f,0xffffffff);const char* vals[3]={g_elementNames[p->attackType],g_elementNames[p->elementType],g_wildNames[p->wildcardType]};const char* desc[3]={g_attackDesc[p->attackType],g_elementDesc[p->elementType],g_wildDesc[p->wildcardType]};const char* labels[3]={"ATTACK TYPE","ELEMENT TYPE","WILDCARD"};int i;for(i=0;i<3;i++){float y=150+i*130;Rect(offset+24,y,w-48,108,i==slot?accent:0xff344452);DrawString(labels[i],offset+38,y+10,2.3f,0xffdce8f0);DrawString(vals[i],offset+38,y+37,3,ElementColor(i==0?p->attackType:(i==1?p->elementType:4)));DrawString(desc[i],offset+38,y+76,1.35f,0xffe1e9ef);}DrawString("DPAD LEFT RIGHT SLOT UP DOWN CHANGE",offset+28,548,1.7f,0xffe1e9ef);DrawString("A CRAFT AND RESPAWN",offset+28,580,2,0xffffffff);DrawString("WILDCARDS ALWAYS ADD A DRAWBACK",offset+28,608,1.7f,0xffffc47a);}
+static void DrawHealth(Player* p,float offset,float w){Rect(offset+14,12,w-28,10,0xff343c45);float r=p->hp/(float)(p->maxHp>0?p->maxHp:100);if(r>1)r=1;Rect(offset+14,12,(w-28)*r,10,p->hp>35?0xff38c878:0xffe34c4c);Rect(offset+14,27,(w-28)*(p->ammo/5.0f),5,0xffe5c15c);DrawString(CraftName(p),offset+14,42,1.8f,ElementColor(p->elementType));char a[12];sprintf(a,"%d",p->ammo);DrawString(a,offset+14,57,2,0xffe5c15c);}
+static void DrawMenuPanel(int n,float offset,float w,float h){Player* p=&g_p[n];DWORD ac=n==0?0xff38bde8:0xffef9a45;Rect(offset,0,w,h,0xff101923);Rect(offset+30,35,w-60,h-70,0xff1d2a36);Rect(offset+30,35,w-60,8,ac);DrawString(n==0?"PLAYER 1":"PLAYER 2",offset+65,65,5,0xffffffff);DrawString("STARTER CRAFT",offset+65,105,3,0xffd5e0e8);Rect(offset+60,170,w-120,100,ac);DrawString("FIREBALL",offset+90,195,5,0xffffffff);DrawString("FIRE ELEMENT  NO WILDCARD",offset+90,235,2.2f,0xffffffff);Rect(offset+60,405,(w-140)*.5f,48,p->mode==0?ac:0xff344452);DrawString("RAYCAST",offset+80,421,3,0xffffffff);Rect(offset+80+(w-140)*.5f,405,(w-140)*.5f,48,p->mode==1?ac:0xff344452);DrawString("2D",offset+100+(w-140)*.5f,421,4,0xffffffff);Rect(offset+60,500,w-120,18,p->ready?0xff39c978:0xff5b6670);DrawString(p->ready?"READY":"PRESS A TO READY",offset+65,540,3,0xffffffff);DrawString("Y SWITCH VIEW",offset+65,575,2,0xffaab8c5);DrawString("DEATH OPENS THE CRAFTING BENCH",offset+65,595,1.7f,0xffaab8c5);DrawString("LS MOVE RS TURN RT FIRE B RELOAD",offset+65,625,1.7f,0xffaab8c5);}
 static void DrawPlayerView(int n,float x,float w) {
  Player* p=&g_p[n];
  if(g_state==STATE_WEAPON_SELECT) { DrawMenuPanel(n,x,w,(float)SCREEN_H); return; }
@@ -696,7 +430,7 @@ static void UpdateGame() {
   if(g_p[0].ready && g_p[1].ready) { StartNewRun(); g_state=STATE_MATCH; }
  } else if(g_state==STATE_MATCH) {
   if(Pressed(0,XINPUT_GAMEPAD_BACK)) { g_state=STATE_MAIN_MENU; g_p[0].ready=g_p[1].ready=0; }
-  else { UpdatePlayer(0,now,dt); UpdatePlayer(1,now,dt); UpdateMines(now); }
+  else { UpdatePlayer(0,now,dt); UpdatePlayer(1,now,dt); UpdateProjectiles(now,dt); }
  }
 }
 static void Render() {
