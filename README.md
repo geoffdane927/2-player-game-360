@@ -22,7 +22,7 @@ The attack slot determines the weapon's delivery pattern, projectile speed, hitb
 
 | Attack | Projectile identity and trade-off |
 |---|---|
-| **Fire — Fireball** | A medium-speed, heavy fireball with a broad hitbox and small impact splash. |
+| **Fire — Fireball** | A medium-speed, heavy fireball with a broad hitbox and a small impact flare. |
 | **Water — Water Stream** | A rapid stream of small, fast droplets. Low damage per hit, but excellent sustained pressure at short range. |
 | **Earth — Earth Shotgun** | Fires five stone pellets in a spread. Powerful at close range; only some pellets connect at distance. |
 | **Air — Wind Disc** | A broad, fast crescent that can ricochet once from a wall. |
