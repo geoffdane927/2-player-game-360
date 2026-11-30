@@ -377,6 +377,33 @@ static void Mode7UV(Player* p,float sx,float sy,float offset,float w,float h,flo
  float wy=p->y+sinf(ray)*distance;
  *u=wx;*v=wy;
 }
+static void DrawMode7Ceiling(Player* p,float offset,float w,float h,float horizon) {
+ // Coarse affine ceiling mapping: 16x8 screen tiles keep the vertex count
+ // low while the GPU performs texture filtering and triangle rasterization.
+ // At 640 pixels wide this is about 1,800 quads (10,800 vertices).
+ // AddTexturedQuad4 also auto-flushes safely if a view is wider.
+ const float tileW=16.0f,tileH=8.0f;
+ int x,y;
+ if(!g_floorTexture || !g_texturePixelShader || w<=0.0f || horizon<=0.0f)return;
+ g_batchTexture=g_floorTexture;
+ g_texVertCount=0;
+ for(y=0;y<horizon;y+=(int)tileH) {
+  float y1=(float)y+tileH;
+  if(y1>horizon)y1=horizon;
+  for(x=0;x<(int)w;x+=(int)tileW) {
+   float x1=(float)x+tileW;
+   if(x1>w)x1=w;
+   float u00,v00,u10,v10,u01,v01,u11,v11;
+   Mode7UV(p,offset+(float)x,(float)y,offset,w,h,horizon,&u00,&v00);
+   Mode7UV(p,offset+x1,(float)y,offset,w,h,horizon,&u10,&v10);
+   Mode7UV(p,offset+(float)x,y1,offset,w,h,horizon,&u01,&v01);
+   Mode7UV(p,offset+x1,y1,offset,w,h,horizon,&u11,&v11);
+   AddTexturedQuad4(offset+x,(float)y,offset+x1,y1,
+                    u00,v00,u10,v10,u01,v01,u11,v11,0xffffffff);
+  }
+ }
+ FlushTextureBatch(g_floorTexture);
+}
 static void DrawMode7FloorCeiling(Player* p,float offset,float w,float h,float horizon) {
  int x,y;
  const float xs=8.0f,ys=4.0f;
@@ -437,8 +464,10 @@ static void DrawRaycast(Player* p,int enemyIndex,float offset,float w,float h) {
  OutputDebugStringA("SplitFire360: DrawRaycast entered\\n");
  Rect(offset,0,w,h,0xff263b55);
  Rect(offset,horizon,w,h-horizon,0xff30302c);
- // Restore textured wall columns only. Keep the floor and ceiling on
- // the stable solid-color path until the wall texture pass is verified.
+ // Render the ceiling first so the wall columns naturally cover its lower edge.
+ if(g_floorTexture && g_texturePixelShader)
+  DrawMode7Ceiling(p,offset,w,h,horizon);
+ // Textured walls remain the primary raycast pass; solid walls are the fallback.
  if(g_wallTexture && g_texturePixelShader) {
   DrawTexturedWalls(p,offset,w,h,horizon);
  } else {
