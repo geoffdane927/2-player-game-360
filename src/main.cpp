@@ -220,7 +220,7 @@ static void UpdatePlayer(int n,DWORD now,float dt) {
  if(TriggerDown(n))Shoot(n,now);
 }
 static void Draw2D(Player* p,int enemyIndex,float offset,float w,float h) {
- int x,y; float cell=(h-75.0f)/MAP_H;
+ int x,y; float cell=((w<h-75.0f)?w:(h-75.0f))/MAP_H;
  float ox=offset+(w-MAP_W*cell)*0.5f,oy=38.0f;
  Rect(offset,0,w,h,0xff101923);
  for(y=0;y<MAP_H;y++)for(x=0;x<MAP_W;x++) {
@@ -232,6 +232,11 @@ static void Draw2D(Player* p,int enemyIndex,float offset,float w,float h) {
   Rect(ox+e->x*cell-cell*0.18f,oy+e->y*cell-cell*0.18f,cell*0.36f,cell*0.36f,0xffff5555);
  }
  Rect(ox+p->x*cell-cell*0.18f,oy+p->y*cell-cell*0.18f,cell*0.36f,cell*0.36f,0xff55dfff);
+ for(int k=1;k<=5;k++) {
+  float fx=p->x+cosf(p->angle)*0.12f*k;
+  float fy=p->y+sinf(p->angle)*0.12f*k;
+  Rect(ox+fx*cell-1.5f,oy+fy*cell-1.5f,3,3,0xffffffff);
+ }
 }
 static void DrawRaycast(Player* p,int enemyIndex,float offset,float w,float h) {
  int col,side; float horizon=h*0.49f;
