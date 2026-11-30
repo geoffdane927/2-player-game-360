@@ -223,8 +223,8 @@ static int Pressed(int n, WORD mask) {
  return (g_pad[n].state.Gamepad.wButtons & mask) && !(g_pad[n].oldButtons & mask);
 }
 static int PlayersSignedIn(void) {
- return XUserGetSigninState(0)!=XUSER_SIGNIN_STATE_NOT_SIGNED_IN &&
-        XUserGetSigninState(1)!=XUSER_SIGNIN_STATE_NOT_SIGNED_IN;
+ return XUserGetSigninState(0)!=eXUserSigninState_NotSignedIn &&
+        XUserGetSigninState(1)!=eXUserSigninState_NotSignedIn;
 }
 static int PressA(int n) { return Pressed(n,XINPUT_GAMEPAD_A); }
 static int PressB(int n) { return Pressed(n,XINPUT_GAMEPAD_B); }
@@ -669,8 +669,8 @@ static void DrawMainMenu() {
  DrawString("PLAY",210,329,5.0f,0xffffffff);
  DrawString("SELECT MAP",210,411,5.0f,0xffffffff);
  DrawString("MAP EDITOR",210,493,5.0f,0xffffffff);
- DrawString(XUserGetSigninState(0)==XUSER_SIGNIN_STATE_NOT_SIGNED_IN?"P1 SIGN IN REQUIRED":"P1 SIGNED IN",170,558,2.6f,XUserGetSigninState(0)==XUSER_SIGNIN_STATE_NOT_SIGNED_IN?0xffffb36b:0xff55d68b);
- DrawString(XUserGetSigninState(1)==XUSER_SIGNIN_STATE_NOT_SIGNED_IN?"P2 SIGN IN REQUIRED":"P2 SIGNED IN",610,558,2.6f,XUserGetSigninState(1)==XUSER_SIGNIN_STATE_NOT_SIGNED_IN?0xffffb36b:0xff55d68b);
+ DrawString(XUserGetSigninState(0)==eXUserSigninState_NotSignedIn?"P1 SIGN IN REQUIRED":"P1 SIGNED IN",170,558,2.6f,XUserGetSigninState(0)==eXUserSigninState_NotSignedIn?0xffffb36b:0xff55d68b);
+ DrawString(XUserGetSigninState(1)==eXUserSigninState_NotSignedIn?"P2 SIGN IN REQUIRED":"P2 SIGNED IN",610,558,2.6f,XUserGetSigninState(1)==eXUserSigninState_NotSignedIn?0xffffb36b:0xff55d68b);
  DrawString("BOTH PLAYERS MUST SIGN IN TO PLAY",170,602,2.6f,0xffaab8c5);
 }
 static void DrawMapSelect() {
