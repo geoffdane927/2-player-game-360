@@ -11,7 +11,7 @@ static IDirect3DDevice9* g_dev = NULL;
 static const int SCREEN_W = 1280, SCREEN_H = 720;
 static const float PI = 3.1415926535f;
 static const int MAP_W = 16, MAP_H = 16;
-static const char* g_map[MAP_H] = {
+static char g_map[MAP_H][MAP_W+1] = {
  "################",
  "#..............#",
  "#..##.....##...#",
@@ -29,6 +29,31 @@ static const char* g_map[MAP_H] = {
  "#..............#",
  "################"
 };
+static const char* g_maps[3][MAP_H] = {
+ {
+ "################","#..............#","#..##.....##...#","#..............#",
+ "#.....#........#","#.....#..###...#","#..............#","#..###.........#",
+ "#..............#","#.........##...#","#.........##...#","#..............#",
+ "#...##.........#","#..............#","#..............#","################"
+ },
+ {
+ "################","#..............#","#.####....####.#","#..............#",
+ "####..######..##","#..............#","#..##......##..#","#..##......##..#",
+ "#..............#","#.####....####.#","#..............#","####..######..##",
+ "#..............#","#.####....####.#","#..............#","################"
+ },
+ {
+ "################","#..............#","#..#..##..#....#","#..............#",
+ "#.##......##...#","#..............#","#....####......#","#..............#",
+ "#......##....#.#","#..............#","#...##......##.#","#..............#",
+ "#....#..##..#...#","#..............#","#..............#","################"
+ }
+};
+enum { STATE_MAIN_MENU=0, STATE_MAP_SELECT=1, STATE_MAP_EDITOR=2, STATE_WEAPON_SELECT=3, STATE_MATCH=4 };
+static int g_state=STATE_MAIN_MENU;
+static int g_menuChoice=0, g_mapChoice=0;
+static int g_editorX=1, g_editorY=1;
+static int g_customMapReady=0;
 
 enum { WEAPON_SHOTGUN=0, WEAPON_AR=1, WEAPON_SNIPER=2 };
 struct Player {
@@ -65,6 +90,20 @@ static DWORD Shade(DWORD c,float k) {
  if(r>255)r=255; if(g>255)g=255; if(b>255)b=255;
  return 0xff000000 | (r<<16) | (g<<8) | b;
 }
+static void LoadMap(int index) {
+ int y;
+ if(index<0 || index>2)index=0;
+ for(y=0;y<MAP_H;y++) {
+  memcpy(g_map[y],g_maps[index][y],MAP_W);
+  g_map[y][MAP_W]=0;
+ }
+}
+static void ResetCustomMap() {
+ int x,y;
+ for(y=0;y<MAP_H;y++)for(x=0;x<MAP_W;x++)
+  g_map[y][x]=(x==0||y==0||x==MAP_W-1||y==MAP_H-1)?'#':'.';
+ g_customMapReady=1;
+}
 static int IsWall(int x,int y) {
  if(x<0||y<0||x>=MAP_W||y>=MAP_H) return 1;
  return g_map[y][x]=='#';
@@ -92,7 +131,8 @@ static void InitGame() {
   g_p[i].weapon=WEAPON_AR; g_p[i].mode=0; g_p[i].ready=0;
   ResetPlayer(i);
  }
- g_started=0;
+ g_started=0; g_state=STATE_MAIN_MENU; g_menuChoice=0; g_mapChoice=0;
+ LoadMap(0); ResetCustomMap(); LoadMap(0);
 }
 static int Pressed(int n, WORD mask) {
  return (g_pad[n].state.Gamepad.wButtons & mask) && !(g_pad[n].oldButtons & mask);
@@ -186,13 +226,14 @@ static void Shoot(int n,DWORD now) {
 static void UpdatePlayer(int n,DWORD now,float dt) {
  Player* p=&g_p[n];
  XINPUT_GAMEPAD* pad=&g_pad[n].state.Gamepad;
- if(!g_started) {
+ if(g_state==STATE_WEAPON_SELECT) {
   if(Pressed(n,XINPUT_GAMEPAD_DPAD_LEFT))CycleWeapon(p,-1);
   if(Pressed(n,XINPUT_GAMEPAD_DPAD_RIGHT))CycleWeapon(p,1);
   if(PressY(n))p->mode=1-p->mode;
   if(PressA(n))p->ready=1;
   return;
  }
+ if(g_state!=STATE_MATCH)return;
  if(!p->alive) {
   if((LONG)(now-p->respawnAt)>=0)ResetPlayer(n);
   return;
@@ -334,26 +375,101 @@ static void DrawMenuPanel(int n,float offset,float w,float h) {
 }
 static void DrawPlayerView(int n,float x,float w) {
  Player* p=&g_p[n];
- if(!g_started) { DrawMenuPanel(n,x,w,(float)SCREEN_H); return; }
+ if(g_state==STATE_WEAPON_SELECT) { DrawMenuPanel(n,x,w,(float)SCREEN_H); return; }
  if(p->mode==0)DrawRaycast(p,1-n,x,w,(float)SCREEN_H);
  else Draw2D(p,1-n,x,w,(float)SCREEN_H);
  DrawHealth(p,x,w);
  if(!p->alive)Rect(x+w*0.25f,SCREEN_H*0.43f,w*0.5f,40,0xff9d2424);
+}
+static void DrawMainMenu() {
+ int i;
+ Rect(0,0,SCREEN_W,SCREEN_H,0xff101923);
+ Rect(90,65,SCREEN_W-180,590,0xff1d2a36);
+ Rect(90,65,SCREEN_W-180,9,0xff38bde8);
+ DrawString("SPLITFIRE 360",155,115,9.0f,0xffffffff);
+ DrawString("TWO PLAYER ARENA SHOOTER",160,220,4.0f,0xff9fb5c7);
+ for(i=0;i<3;i++)Rect(170,310+i*82,SCREEN_W-340,58,i==g_menuChoice?0xff287b9c:0xff344452);
+ DrawString("PLAY",210,329,5.0f,0xffffffff);
+ DrawString("SELECT MAP",210,411,5.0f,0xffffffff);
+ DrawString("MAP EDITOR",210,493,5.0f,0xffffffff);
+ DrawString("P1 DPAD SELECT A CONFIRM",170,590,3.0f,0xffaab8c5);
+}
+static void DrawMapSelect() {
+ int i;
+ const char* labels[5]={"ARENA ONE","CROSSROADS","PILLARS","CUSTOM MAP","EDIT CUSTOM"};
+ Rect(0,0,SCREEN_W,SCREEN_H,0xff101923);
+ DrawString("SELECT ARENA",140,55,7.0f,0xffffffff);
+ for(i=0;i<5;i++) {
+  Rect(150,135+i*88,SCREEN_W-300,62,i==g_mapChoice?0xff287b9c:0xff344452);
+  DrawString(labels[i],190,155+i*88,4.0f,0xffffffff);
+ }
+ DrawString("A SELECT B BACK",155,620,3.0f,0xffaab8c5);
+}
+static void DrawMapEditor() {
+ int x,y;
+ float cell=28.0f, ox=414.0f, oy=125.0f;
+ Rect(0,0,SCREEN_W,SCREEN_H,0xff101923);
+ DrawString("MAP EDITOR",95,65,7.0f,0xffffffff);
+ DrawString("P1 DRAW WALLS WITH A",95,155,3.0f,0xffd7e2ec);
+ DrawString("X ERASE WALL",95,205,3.0f,0xffd7e2ec);
+ DrawString("DPAD MOVE CURSOR",95,255,3.0f,0xffd7e2ec);
+ DrawString("B SAVE AND RETURN",95,305,3.0f,0xffd7e2ec);
+ DrawString("CUSTOM MAP",95,390,4.0f,0xff38bde8);
+ for(y=0;y<MAP_H;y++)for(x=0;x<MAP_W;x++) {
+  DWORD c=g_map[y][x]=='#'?0xff657687:0xff263541;
+  Rect(ox+x*cell,oy+y*cell,cell-2,cell-2,c);
+ }
+ Rect(ox+g_editorX*cell+3,oy+g_editorY*cell+3,cell-8,cell-8,0xffffd34d);
 }
 static void UpdateGame() {
  DWORD now=GetTickCount();
  float dt=(g_lastTick==0)?0.016f:(now-g_lastTick)/1000.0f;
  g_lastTick=now; if(dt>0.05f)dt=0.05f;
  ReadPads();
- UpdatePlayer(0,now,dt); UpdatePlayer(1,now,dt);
- if(!g_started && g_p[0].ready && g_p[1].ready)g_started=1;
+ if(g_state==STATE_MAIN_MENU) {
+  if(Pressed(0,XINPUT_GAMEPAD_DPAD_UP))g_menuChoice=(g_menuChoice+2)%3;
+  if(Pressed(0,XINPUT_GAMEPAD_DPAD_DOWN))g_menuChoice=(g_menuChoice+1)%3;
+  if(PressA(0)) {
+   if(g_menuChoice==0) { g_state=STATE_WEAPON_SELECT; g_started=0; g_p[0].ready=g_p[1].ready=0; }
+   else if(g_menuChoice==1) { g_state=STATE_MAP_SELECT; g_mapChoice=0; }
+   else { ResetCustomMap(); g_editorX=1; g_editorY=1; g_state=STATE_MAP_EDITOR; }
+  }
+ } else if(g_state==STATE_MAP_SELECT) {
+  if(Pressed(0,XINPUT_GAMEPAD_DPAD_UP))g_mapChoice=(g_mapChoice+4)%5;
+  if(Pressed(0,XINPUT_GAMEPAD_DPAD_DOWN))g_mapChoice=(g_mapChoice+1)%5;
+  if(PressB(0))g_state=STATE_MAIN_MENU;
+  if(PressA(0)) {
+   if(g_mapChoice<3) { LoadMap(g_mapChoice); g_state=STATE_WEAPON_SELECT; g_p[0].ready=g_p[1].ready=0; }
+   else if(g_mapChoice==3) { g_state=STATE_WEAPON_SELECT; g_p[0].ready=g_p[1].ready=0; }
+   else { ResetCustomMap(); g_editorX=1; g_editorY=1; g_state=STATE_MAP_EDITOR; }
+  }
+ } else if(g_state==STATE_MAP_EDITOR) {
+  if(Pressed(0,XINPUT_GAMEPAD_DPAD_LEFT) && g_editorX>1)g_editorX--;
+  if(Pressed(0,XINPUT_GAMEPAD_DPAD_RIGHT) && g_editorX<MAP_W-2)g_editorX++;
+  if(Pressed(0,XINPUT_GAMEPAD_DPAD_UP) && g_editorY>1)g_editorY--;
+  if(Pressed(0,XINPUT_GAMEPAD_DPAD_DOWN) && g_editorY<MAP_H-2)g_editorY++;
+  if(PressA(0))g_map[g_editorY][g_editorX]='#';
+  if(Pressed(0,XINPUT_GAMEPAD_X))g_map[g_editorY][g_editorX]='.';
+  if(PressB(0)) { g_state=STATE_MAP_SELECT; g_mapChoice=3; }
+ } else if(g_state==STATE_WEAPON_SELECT) {
+  UpdatePlayer(0,now,dt); UpdatePlayer(1,now,dt);
+  if(g_p[0].ready && g_p[1].ready) { g_state=STATE_MATCH; g_started=1; ResetPlayer(0); ResetPlayer(1); }
+ } else if(g_state==STATE_MATCH) {
+  if(Pressed(0,XINPUT_GAMEPAD_BACK)) { g_state=STATE_MAIN_MENU; g_started=0; g_p[0].ready=g_p[1].ready=0; }
+  else { UpdatePlayer(0,now,dt); UpdatePlayer(1,now,dt); }
+ }
 }
 static void Render() {
  g_dev->Clear(0,NULL,D3DCLEAR_TARGET,0xff080d13,1.0f,0);
  if(SUCCEEDED(g_dev->BeginScene())) {
-  DrawPlayerView(0,0,SCREEN_W/2.0f);
-  DrawPlayerView(1,SCREEN_W/2.0f,SCREEN_W/2.0f);
-  Rect(SCREEN_W/2-1,0,2,SCREEN_H,0xff05080b);
+  if(g_state==STATE_MAIN_MENU)DrawMainMenu();
+  else if(g_state==STATE_MAP_SELECT)DrawMapSelect();
+  else if(g_state==STATE_MAP_EDITOR)DrawMapEditor();
+  else {
+   DrawPlayerView(0,0,SCREEN_W/2.0f);
+   DrawPlayerView(1,SCREEN_W/2.0f,SCREEN_W/2.0f);
+   Rect(SCREEN_W/2-1,0,2,SCREEN_H,0xff05080b);
+  }
   g_dev->EndScene();
  }
  g_dev->Present(NULL,NULL,NULL,NULL);
