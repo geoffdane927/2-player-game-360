@@ -552,12 +552,14 @@ static void DrawRaycast(Player* p,int enemyIndex,float offset,float w,float h) {
  Player* e=&g_p[enemyIndex];
  for(int m=0;m<64;m++)if(g_projectiles[m].active){Projectile* q=&g_projectiles[m];float dx=q->x-p->x,dy=q->y-p->y,d=sqrtf(dx*dx+dy*dy),a=NormAngle(atan2f(dy,dx)-p->angle);
   if(d>.10f&&fabsf(a)<.72f&&d<RayDistance(p->x,p->y,atan2f(dy,dx),NULL)){float sx=offset+w*.5f+(a/1.12f)*w,size=(h*.15f)/d;if(size<4)size=4;if(size>h*.12f)size=h*.12f;DWORD c=ElementColor(q->element);
-   if(q->attack==ELEMENT_LIGHTNING){Rect(sx-1,horizon-size*1.8f,2,size*3.6f,c);Rect(sx-size*.35f,horizon-1,size*.7f,2,c);}
-   else if(q->attack==ELEMENT_AIR)Rect(sx-size*.9f,horizon-size*.22f,size*1.8f,size*.44f,c);
+   if(q->attack==ELEMENT_FIRE){Rect(sx-size*.38f,horizon-size*.75f,size*.76f,size*1.5f,0xffe34b20);Rect(sx-size*.18f,horizon-size*.95f,size*.36f,size*.65f,0xffffd45c);}
+   else if(q->attack==ELEMENT_WATER){Rect(sx-size*.22f,horizon-size*.7f,size*.44f,size*1.4f,0xffa8edff);Rect(sx-size*.52f,horizon-size*.2f,size*1.04f,size*.4f,c);}
+   else if(q->attack==ELEMENT_EARTH){Rect(sx-size*.55f,horizon-size*.55f,size*1.1f,size*1.1f,0xff795b3d);Rect(sx-size*.28f,horizon-size*.28f,size*.56f,size*.56f,0xffd0b18a);}
+   else if(q->attack==ELEMENT_LIGHTNING){Rect(sx-1,horizon-size*1.8f,2,size*3.6f,c);Rect(sx-size*.35f,horizon-1,size*.7f,2,c);}
+   else if(q->attack==ELEMENT_AIR){Rect(sx-size*.9f,horizon-size*.22f,size*1.8f,size*.44f,c);Rect(sx-size*.4f,horizon-size*.48f,size*.8f,size*.96f,0xffe8f8ff);}
    else if(q->attack==ELEMENT_NATURE){Rect(sx-size*.2f,horizon-size,size*.4f,size*2,c);Rect(sx-size*.7f,horizon-size*.3f,size*1.4f,size*.3f,c);}
    else if(q->attack==ELEMENT_ICE){Rect(sx-size*.35f,horizon-size,size*.7f,size*2,c);Rect(sx-size*.7f,horizon-size*.35f,size*1.4f,size*.7f,c);}
-   else if(q->attack==ELEMENT_SHADOW){Rect(sx-size*.6f,horizon-size*.6f,size*1.2f,size*1.2f,0xff604078);Rect(sx-size*.3f,horizon-size*.3f,size*.6f,size*.6f,c);}
-   else Rect(sx-size*.5f,horizon-size*.5f,size,size,c);
+   else if(q->attack==ELEMENT_SHADOW){Rect(sx-size*.6f,horizon-size*.6f,size*1.2f,size*1.2f,0xff24152f);Rect(sx-size*.3f,horizon-size*.3f,size*.6f,size*.6f,c);}
   }}
  if(e->alive) {
   float dx=e->x-p->x,dy=e->y-p->y,d=sqrtf(dx*dx+dy*dy);
@@ -730,16 +732,37 @@ static int LoadPcmWave(const char* path,BYTE** outData,DWORD* outBytes,WAVEFORMA
  if(!ReadFile(h,file,size,&read,NULL)||read!=size){HeapFree(GetProcessHeap(),0,file);CloseHandle(h);return 0;}
  CloseHandle(h);
  if(memcmp(file,"RIFF",4)||memcmp(file+8,"WAVE",4)){HeapFree(GetProcessHeap(),0,file);return 0;}
- DWORD pos=12,dataPos=0,dataBytes=0;WAVEFORMATEX fmt;ZeroMemory(&fmt,sizeof(fmt));
+ DWORD pos=12,dataPos=0,dataBytes=0,fmtBytes=0;WAVEFORMATEX fmt;ZeroMemory(&fmt,sizeof(fmt));
  while(pos+8<=size){
   DWORD chunk=*(DWORD*)(file+pos+4),next=pos+8+chunk;if(next>size)break;
-  if(!memcmp(file+pos,"fmt ",4)&&chunk>=16)memcpy(&fmt,file+pos+8,chunk<sizeof(fmt)?chunk:sizeof(fmt));
+  if(!memcmp(file+pos,"fmt ",4)&&chunk>=16){fmtBytes=chunk;memcpy(&fmt,file+pos+8,chunk<sizeof(fmt)?chunk:sizeof(fmt));}
   else if(!memcmp(file+pos,"data",4)){dataPos=pos+8;dataBytes=chunk;}
   pos=next+(chunk&1);
  }
- if(fmt.wFormatTag!=WAVE_FORMAT_PCM||!(fmt.wBitsPerSample==8||fmt.wBitsPerSample==16)||!fmt.nChannels||!fmt.nSamplesPerSec||!dataPos||!dataBytes){HeapFree(GetProcessHeap(),0,file);return 0;}
- BYTE* audio=(BYTE*)HeapAlloc(GetProcessHeap(),0,dataBytes);if(!audio){HeapFree(GetProcessHeap(),0,file);return 0;}
- memcpy(audio,file+dataPos,dataBytes);HeapFree(GetProcessHeap(),0,file);*outData=audio;*outBytes=dataBytes;*outFmt=fmt;return 1;
+ WORD format=fmt.wFormatTag;
+ if(format==0xfffe&&fmtBytes>=40){WORD sub=(WORD)(*(DWORD*)(file+12+8+24));format=sub;}
+ if((format!=WAVE_FORMAT_PCM&&format!=WAVE_FORMAT_IEEE_FLOAT)||!fmt.nChannels||fmt.nChannels>2||!fmt.nSamplesPerSec||!dataPos||!dataBytes||
+    !(fmt.wBitsPerSample==8||fmt.wBitsPerSample==16||fmt.wBitsPerSample==24||fmt.wBitsPerSample==32)||
+    (format==WAVE_FORMAT_IEEE_FLOAT&&fmt.wBitsPerSample!=32)){
+  HeapFree(GetProcessHeap(),0,file);return 0;
+ }
+ DWORD inBytes=fmt.wBitsPerSample/8,frames=dataBytes/(inBytes*fmt.nChannels),outBytes=frames*fmt.nChannels*2;
+ BYTE* audio=(BYTE*)HeapAlloc(GetProcessHeap(),0,outBytes);
+ if(!audio){HeapFree(GetProcessHeap(),0,file);return 0;}
+ DWORD i;for(i=0;i<frames*fmt.nChannels;i++){
+  const BYTE* s=file+dataPos+i*inBytes;short value=0;
+  if(format==WAVE_FORMAT_IEEE_FLOAT){float v=*(const float*)s;if(v>1.0f)v=1.0f;if(v< -1.0f)v=-1.0f;value=(short)(v*32767.0f);}
+  else if(fmt.wBitsPerSample==8)value=(short)(((int)s[0]-128)<<8);
+  else if(fmt.wBitsPerSample==16)value=*(const short*)s;
+  else if(fmt.wBitsPerSample==24){long v=(long)((DWORD)s[0]|((DWORD)s[1]<<8)|((DWORD)s[2]<<16));if(v&0x800000)v|=(long)0xff000000;value=(short)(v>>8);}
+  else value=(short)(*(const long*)s>>16);
+  ((short*)audio)[i]=value;
+ }
+ HeapFree(GetProcessHeap(),0,file);
+ ZeroMemory(outFmt,sizeof(*outFmt));outFmt->wFormatTag=WAVE_FORMAT_PCM;outFmt->nChannels=fmt.nChannels;
+ outFmt->nSamplesPerSec=fmt.nSamplesPerSec;outFmt->wBitsPerSample=16;
+ outFmt->nBlockAlign=fmt.nChannels*2;outFmt->nAvgBytesPerSec=outFmt->nSamplesPerSec*outFmt->nBlockAlign;
+ *outData=audio;*outBytes=outBytes;return 1;
 }
 static void InitAudio() {
  HRESULT hr=XAudio2Create(&g_audio,0,XAUDIO2_DEFAULT_PROCESSOR);
