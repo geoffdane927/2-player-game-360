@@ -359,7 +359,7 @@ static void Shoot(int n,DWORD now) {
  if(p->ammo<=0){StartReload(p,now);return;}
  p->ammo--;
  p->nextShot=now+(DWORD)(WeaponDelay(p->weapon)/p->fireMult);
- if(!enemy->alive)return;
+ // Shots can still plant mines while the opponent is choosing a card.
  float dx=enemy->x-p->x,dy=enemy->y-p->y;
  float dist=sqrtf(dx*dx+dy*dy);
  float target=atan2f(dy,dx);
@@ -367,7 +367,7 @@ static void Shoot(int n,DWORD now) {
  if(p->wobblyAim)aim=NormAngle(aim+sinf((float)now*0.012f+(float)(p-&g_p[0])*2.3f)*0.523599f);
  float diff=fabsf(NormAngle(target-aim));
  float wall=RayDistance(p->x,p->y,aim,NULL);
- int hit=(dist<wall && diff<(p->homing?0.32f:0.10f));
+ int hit=(enemy->alive && dist<wall && diff<(p->homing?0.32f:0.10f));
  if(p->piercing && diff<0.10f)hit=1;
  if(hit) {
   int damage=(int)(20.0f*p->damageMult);
@@ -382,11 +382,12 @@ static void Shoot(int n,DWORD now) {
  if(p->mineLayer || p->explosive) {
   int i; float place=dist<5.0f?dist:5.0f;
   float wallDistance=RayDistance(p->x,p->y,aim,NULL);
-  if(place>wallDistance)place=wallDistance;
-  if(place<0.8f)place=0.8f;
+  if(place>wallDistance-0.15f)place=wallDistance-0.15f;
+  if(place>0.45f) {
   for(i=0;i<24;i++)if(!g_mines[i].active) {
    g_mines[i].x=p->x+cosf(aim)*place;g_mines[i].y=p->y+sinf(aim)*place;
    g_mines[i].owner=n;g_mines[i].damage=(int)(10.0f*p->damageMult);g_mines[i].active=1;g_mines[i].born=now;break;
+  }
   }
  }
  if(p->burst && hit && enemy->alive)Damage(enemy,10,now);
