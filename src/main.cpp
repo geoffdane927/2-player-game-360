@@ -203,6 +203,17 @@ static void InitGame() {
  g_state=STATE_MAIN_MENU; g_menuChoice=0; g_mapChoice=0; g_rng=GetTickCount()^0x51f15e3d;
  ResetCustomMap(); LoadMap(0);
 }
+static void StartNewRun() {
+ int i;
+ for(i=0;i<2;i++) {
+  int mode=g_p[i].mode;
+  ZeroMemory(&g_p[i],sizeof(Player));
+  g_p[i].weapon=WEAPON_PISTOL;g_p[i].mode=mode;
+  g_p[i].damageMult=1.0f;g_p[i].moveMult=1.0f;g_p[i].fireMult=1.0f;g_p[i].maxHp=100;
+  ResetPlayer(i);
+ }
+ ZeroMemory(g_mines,sizeof(g_mines));
+}
 static int Pressed(int n, WORD mask) {
  return (g_pad[n].state.Gamepad.wButtons & mask) && !(g_pad[n].oldButtons & mask);
 }
@@ -323,7 +334,7 @@ static void ApplyCard(Player* p,int id) {
  }
  p->draftPending=0;
  p->alive=1;
- p->hp+=0; if(p->hp<=0)p->hp=100;
+ p->hp=p->maxHp>0?p->maxHp:100;
  p->x=(p==&g_p[0])?1.5f:14.5f; p->y=(p==&g_p[0])?1.5f:14.5f;
  p->ammo=WeaponMag(p->weapon)+p->magBonus; p->reloading=0; p->nextShot=0;
  if(p->shield)p->shield=2;
@@ -681,7 +692,7 @@ static void UpdateGame() {
   if(PressB(0)) { SaveCustomMap(); g_state=STATE_MAP_SELECT; g_mapChoice=3; }
  } else if(g_state==STATE_WEAPON_SELECT) {
   UpdatePlayer(0,now,dt); UpdatePlayer(1,now,dt);
-  if(g_p[0].ready && g_p[1].ready) { g_state=STATE_MATCH; ResetPlayer(0); ResetPlayer(1); }
+  if(g_p[0].ready && g_p[1].ready) { StartNewRun(); g_state=STATE_MATCH; }
  } else if(g_state==STATE_MATCH) {
   if(Pressed(0,XINPUT_GAMEPAD_BACK)) { g_state=STATE_MAIN_MENU; g_p[0].ready=g_p[1].ready=0; }
   else { UpdatePlayer(0,now,dt); UpdatePlayer(1,now,dt); UpdateMines(now); }
