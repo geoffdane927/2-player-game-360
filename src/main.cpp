@@ -417,7 +417,7 @@ static void Mode7UV(Player* p,float sx,float sy,float offset,float w,float h,flo
  *u=wx;*v=wy;
 }
 static void DrawMode7Ceiling(Player* p,float offset,float w,float h,float horizon) {
- // Coarse affine ceiling mapping: 16x8 screen tiles keep the vertex count
+ // Coarse affine ceiling mapping: 16x4 screen tiles keep the vertex count
  // low while the GPU performs texture filtering and triangle rasterization.
  // At 640 pixels wide this is about 1,800 quads (10,800 vertices).
  // AddTexturedQuad4 also auto-flushes safely if a view is wider.
@@ -444,9 +444,9 @@ static void DrawMode7Ceiling(Player* p,float offset,float w,float h,float horizo
  FlushTextureBatch(g_floorTexture);
 }
 static void DrawMode7Floor(Player* p,float offset,float w,float h,float horizon) {
- // Match the ceiling's coarse 16x8 tiling. The old floor pass used 8x4
+ // Match the ceiling's coarse 16x4 tiling. The old floor pass used 8x4
  // tiles, producing four times as many quads for no useful visual gain.
- const float tileW=16.0f,tileH=8.0f;
+ const float tileW=16.0f,tileH=4.0f;
  int x,y;
  if(!g_floorTexture || !g_texturePixelShader || w<=0.0f || horizon>=h)return;
  g_batchTexture=g_floorTexture;
@@ -732,15 +732,15 @@ static int LoadPcmWave(const char* path,BYTE** outData,DWORD* outBytes,WAVEFORMA
  if(!ReadFile(h,file,size,&read,NULL)||read!=size){HeapFree(GetProcessHeap(),0,file);CloseHandle(h);return 0;}
  CloseHandle(h);
  if(memcmp(file,"RIFF",4)||memcmp(file+8,"WAVE",4)){HeapFree(GetProcessHeap(),0,file);return 0;}
- DWORD pos=12,dataPos=0,dataBytes=0,fmtBytes=0;WAVEFORMATEX fmt;ZeroMemory(&fmt,sizeof(fmt));
+ DWORD pos=12,dataPos=0,dataBytes=0,fmtBytes=0,fmtPos=0;WAVEFORMATEX fmt;ZeroMemory(&fmt,sizeof(fmt));
  while(pos+8<=size){
   DWORD chunk=*(DWORD*)(file+pos+4),next=pos+8+chunk;if(next>size)break;
-  if(!memcmp(file+pos,"fmt ",4)&&chunk>=16){fmtBytes=chunk;memcpy(&fmt,file+pos+8,chunk<sizeof(fmt)?chunk:sizeof(fmt));}
+  if(!memcmp(file+pos,"fmt ",4)&&chunk>=16){fmtBytes=chunk;fmtPos=pos;memcpy(&fmt,file+pos+8,chunk<sizeof(fmt)?chunk:sizeof(fmt));}
   else if(!memcmp(file+pos,"data",4)){dataPos=pos+8;dataBytes=chunk;}
   pos=next+(chunk&1);
  }
  WORD format=fmt.wFormatTag;
- if(format==0xfffe&&fmtBytes>=40){WORD sub=(WORD)(*(DWORD*)(file+12+8+24));format=sub;}
+ if(format==0xfffe&&fmtBytes>=40){WORD sub=(WORD)(*(DWORD*)(file+fmtPos+8+24));format=sub;}
  if((format!=WAVE_FORMAT_PCM&&format!=WAVE_FORMAT_IEEE_FLOAT)||!fmt.nChannels||fmt.nChannels>2||!fmt.nSamplesPerSec||!dataPos||!dataBytes||
     !(fmt.wBitsPerSample==8||fmt.wBitsPerSample==16||fmt.wBitsPerSample==24||fmt.wBitsPerSample==32)||
     (format==WAVE_FORMAT_IEEE_FLOAT&&fmt.wBitsPerSample!=32)){
@@ -769,14 +769,14 @@ static void InitAudio() {
  if(FAILED(hr)||!g_audio){OutputDebugStringA("SplitFire360: XAudio2 initialization failed\\n");return;}
  hr=g_audio->CreateMasteringVoice(&g_masterVoice);
  if(FAILED(hr)){OutputDebugStringA("SplitFire360: mastering voice creation failed\\n");return;}
- if(LoadPcmWave("music.wav",&g_musicData,&g_musicBytes,&g_musicFormat)){
+ if(LoadPcmWave("game:\\music.wav",&g_musicData,&g_musicBytes,&g_musicFormat)){
   if(SUCCEEDED(g_audio->CreateSourceVoice(&g_musicVoice,&g_musicFormat))){
    XAUDIO2_BUFFER mb;ZeroMemory(&mb,sizeof(mb));mb.AudioBytes=g_musicBytes;mb.pAudioData=g_musicData;mb.Flags=XAUDIO2_END_OF_STREAM;mb.LoopCount=XAUDIO2_LOOP_INFINITE;
    if(SUCCEEDED(g_musicVoice->SubmitSourceBuffer(&mb,NULL)))g_musicVoice->Start(0);
   }
- }else OutputDebugStringA("SplitFire360: music.wav missing or not PCM 8/16-bit WAV\\n");
- if(LoadPcmWave("spellcast.wav",&g_spellData,&g_spellBytes,&g_spellFormat))g_audio->CreateSourceVoice(&g_spellVoice,&g_spellFormat);
- else OutputDebugStringA("SplitFire360: spellcast.wav missing or not PCM 8/16-bit WAV\\n");
+ }else OutputDebugStringA("SplitFire360: game:\\music.wav missing or unsupported WAV format\\n");
+ if(LoadPcmWave("game:\\spellcast.wav",&g_spellData,&g_spellBytes,&g_spellFormat))g_audio->CreateSourceVoice(&g_spellVoice,&g_spellFormat);
+ else OutputDebugStringA("SplitFire360: game:\\spellcast.wav missing or unsupported WAV format\\n");
 }
 static HRESULT InitD3D() {
  D3DPRESENT_PARAMETERS pp;
