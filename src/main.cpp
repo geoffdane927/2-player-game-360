@@ -72,7 +72,6 @@ static HANDLE g_padHandle[2]={NULL,NULL};
 static Player g_p[2];
 static Pad g_pad[2];
 static DWORD g_lastTick=0;
-static int g_started=0;
 
 struct Vtx { float x,y,z,rhw; DWORD color; };
 static void Rect(float x,float y,float w,float h,DWORD c) {
@@ -140,7 +139,7 @@ static void InitGame() {
   g_p[i].weapon=WEAPON_AR; g_p[i].mode=0; g_p[i].ready=0;
   ResetPlayer(i);
  }
- g_started=0; g_state=STATE_MAIN_MENU; g_menuChoice=0; g_mapChoice=0;
+ g_state=STATE_MAIN_MENU; g_menuChoice=0; g_mapChoice=0;
  ResetCustomMap(); LoadMap(0);
 }
 static int Pressed(int n, WORD mask) {
@@ -465,7 +464,7 @@ static void UpdateGame() {
   if(Pressed(0,XINPUT_GAMEPAD_DPAD_UP))g_menuChoice=(g_menuChoice+2)%3;
   if(Pressed(0,XINPUT_GAMEPAD_DPAD_DOWN))g_menuChoice=(g_menuChoice+1)%3;
   if(PressA(0)) {
-   if(g_menuChoice==0) { g_state=STATE_WEAPON_SELECT; g_started=0; g_p[0].ready=g_p[1].ready=0; }
+   if(g_menuChoice==0) { g_state=STATE_WEAPON_SELECT; g_p[0].ready=g_p[1].ready=0; }
    else if(g_menuChoice==1) { g_state=STATE_MAP_SELECT; g_mapChoice=0; }
    else { ResetCustomMap(); g_editorX=1; g_editorY=1; g_state=STATE_MAP_EDITOR; }
   }
@@ -488,9 +487,9 @@ static void UpdateGame() {
   if(PressB(0)) { SaveCustomMap(); g_state=STATE_MAP_SELECT; g_mapChoice=3; }
  } else if(g_state==STATE_WEAPON_SELECT) {
   UpdatePlayer(0,now,dt); UpdatePlayer(1,now,dt);
-  if(g_p[0].ready && g_p[1].ready) { g_state=STATE_MATCH; g_started=1; ResetPlayer(0); ResetPlayer(1); }
+  if(g_p[0].ready && g_p[1].ready) { g_state=STATE_MATCH; ResetPlayer(0); ResetPlayer(1); }
  } else if(g_state==STATE_MATCH) {
-  if(Pressed(0,XINPUT_GAMEPAD_BACK)) { g_state=STATE_MAIN_MENU; g_started=0; g_p[0].ready=g_p[1].ready=0; }
+  if(Pressed(0,XINPUT_GAMEPAD_BACK)) { g_state=STATE_MAIN_MENU; g_p[0].ready=g_p[1].ready=0; }
   else { UpdatePlayer(0,now,dt); UpdatePlayer(1,now,dt); }
  }
 }
