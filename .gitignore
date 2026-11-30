@@ -1,0 +1,6 @@
+build/
+*.suo
+*.user
+*.sdf
+*.opensdf
+ipch/
