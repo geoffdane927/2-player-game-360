@@ -4,10 +4,19 @@
 #include <math.h>
 #include <string.h>
 #include <stdio.h>
+#include <xaudio2.h>
 #include "textures.h"
 
 // SplitFire 360 - compact, asset-free local multiplayer shooter.
 static IDirect3D9* g_d3d = NULL;
+static IXAudio2* g_audio=NULL;
+static IXAudio2MasteringVoice* g_masterVoice=NULL;
+static IXAudio2SourceVoice* g_musicVoice=NULL;
+static IXAudio2SourceVoice* g_spellVoice=NULL;
+static BYTE* g_musicData=NULL;
+static BYTE* g_spellData=NULL;
+static DWORD g_musicBytes=0,g_spellBytes=0;
+static WAVEFORMATEX g_musicFormat,g_spellFormat;
 static IDirect3DDevice9* g_dev = NULL;
 static IDirect3DVertexShader9* g_vertexShader=NULL;
 static IDirect3DPixelShader9* g_pixelShader=NULL;
@@ -122,7 +131,7 @@ static char g_customMap[MAP_H][MAP_W+1];
 
 enum { ELEMENT_FIRE=0,ELEMENT_WATER,ELEMENT_EARTH,ELEMENT_AIR,ELEMENT_LIGHTNING,ELEMENT_ICE,ELEMENT_NATURE,ELEMENT_SHADOW,ELEMENT_COUNT };
 enum { WILD_NONE=0,WILD_OVERCHARGE,WILD_SPLIT,WILD_HEAVY,WILD_RAPID,WILD_PIERCE,WILD_FAN,WILD_RICOCHET,WILD_TWIN,WILD_VOLATILE,WILD_LONGSHOT,WILD_COMPACT,WILD_ECHO,WILD_COUNT };
-struct Player { float x,y,angle;int hp,ammo,reserve,mode,ready,alive;DWORD nextShot,respawnAt,reloadAt;int reloading,draftPending,craftSlot,attackType,elementType,wildcardType,maxHp,freeze,slow;float damageMult,moveMult,fireMult;DWORD lastRegen; };
+struct Player { float x,y,angle;int hp,ammo,reserve,mode,ready,alive;DWORD nextShot,respawnAt,reloadAt;int reloading,draftPending,craftSlot,attackType,elementType,wildcardType,maxHp,freeze,slow;int burn,root,shock,marked;DWORD burnNext;float damageMult,moveMult,fireMult;DWORD lastRegen; };
 struct Projectile { float x,y,vx,vy,radius;int owner,damage,element,attack,active,wildcard,pierced,bounces,echoed;DWORD born,life; };
 
 struct Pad {
@@ -260,6 +269,7 @@ static void Damage(Player* p,int amount,DWORD now){p->hp-=amount;if(p->hp<=0){p-
 static void SpawnProjectile(Player* p,int n,DWORD now,float angle,float speed,float radius,int damage,int element,int attack,int life,int wildcard){int i;for(i=0;i<64;i++)if(!g_projectiles[i].active){Projectile* q=&g_projectiles[i];q->x=p->x+cosf(angle)*.28f;q->y=p->y+sinf(angle)*.28f;q->vx=cosf(angle)*speed;q->vy=sinf(angle)*speed;q->radius=radius;q->damage=damage;q->element=element;q->attack=attack;q->owner=n;q->born=now;q->life=(DWORD)life;q->wildcard=wildcard;q->pierced=0;q->bounces=0;q->echoed=0;q->active=1;break;}}
 static void Shoot(int n,DWORD now){
  Player* p=&g_p[n];if(!p->alive||p->draftPending||p->reloading||(LONG)(now-p->nextShot)<0)return;if(p->ammo<=0){StartReload(p,now);return;}if(p->freeze>0)return;p->ammo--;
+ if(g_spellVoice){g_spellVoice->Stop(0);g_spellVoice->FlushSourceBuffers();XAUDIO2_BUFFER sb;ZeroMemory(&sb,sizeof(sb));sb.AudioBytes=g_spellBytes;sb.pAudioData=g_spellData;sb.Flags=XAUDIO2_END_OF_STREAM;g_spellVoice->SubmitSourceBuffer(&sb,NULL);g_spellVoice->Start(0);}
  int a=p->attackType,e=p->elementType,w=p->wildcardType;float speed=6,radius=.15f,cooldown=420;int damage=18,life=1600;
  switch(a){case ELEMENT_FIRE:speed=5.5f;radius=.19f;damage=18;cooldown=460;life=1700;break;case ELEMENT_WATER:speed=10;radius=.075f;damage=7;cooldown=125;life=700;break;case ELEMENT_EARTH:speed=8;radius=.085f;damage=8;cooldown=650;life=850;break;case ELEMENT_AIR:speed=8.5f;radius=.18f;damage=14;cooldown=390;life=1500;break;case ELEMENT_LIGHTNING:speed=25;radius=.035f;damage=22;cooldown=680;life=900;break;case ELEMENT_ICE:speed=7;radius=.13f;damage=16;cooldown=440;life=1500;break;case ELEMENT_NATURE:speed=7;radius=.10f;damage=13;cooldown=390;life=1500;break;case ELEMENT_SHADOW:speed=4.5f;radius=.22f;damage=21;cooldown=600;life=1900;break;}
  if(e==ELEMENT_FIRE)damage+=2;if(e==ELEMENT_LIGHTNING)damage+=2;
@@ -275,26 +285,51 @@ static void Shoot(int n,DWORD now){
  else SpawnProjectile(p,n,now,p->angle,speed,radius,damage,e,a,life,w);
 }
 
-static void UpdatePlayer(int n,DWORD now,float dt){Player* p=&g_p[n];XINPUT_GAMEPAD* pad=&g_pad[n].state.Gamepad;if(g_state==STATE_WEAPON_SELECT){if(PressY(n))p->mode=1-p->mode;if(PressA(n))p->ready=1;return;}if(g_state!=STATE_MATCH)return;if(!p->alive){if(p->draftPending)CraftInput(p,n);return;}if(PressY(n))p->mode=1-p->mode;if(p->freeze>0)p->freeze--;if(p->slow>0)p->slow--;if(PressB(n))StartReload(p,now);UpdateReload(p,now);float lx=pad->sThumbLX/32767.0f,ly=pad->sThumbLY/32767.0f,rx=pad->sThumbRX/32767.0f,ry=pad->sThumbRY/32767.0f;if(fabsf(lx)<.18f)lx=0;if(fabsf(ly)<.18f)ly=0;if(fabsf(rx)<.22f&&fabsf(ry)<.22f){rx=0;ry=0;}float nx,ny,slow=p->slow?.65f:1.0f;if(p->mode==0){p->angle=NormAngle(p->angle+rx*2.8f*dt);nx=p->x+(cosf(p->angle)*ly-sinf(p->angle)*lx)*3.2f*dt*slow;ny=p->y+(sinf(p->angle)*ly+cosf(p->angle)*lx)*3.2f*dt*slow;}else{if(rx!=0||ry!=0)p->angle=atan2f(-ry,rx);nx=p->x+lx*3.2f*dt*slow;ny=p->y-ly*3.2f*dt*slow;}if(p->freeze>0){nx=p->x;ny=p->y;}if(!HitWall(nx+((nx>p->x)?.20f:-.20f),p->y))p->x=nx;if(!HitWall(p->x,ny+((ny>p->y)?.20f:-.20f)))p->y=ny;if(TriggerDown(n))Shoot(n,now);}
+static void UpdatePlayer(int n,DWORD now,float dt){Player* p=&g_p[n];XINPUT_GAMEPAD* pad=&g_pad[n].state.Gamepad;if(g_state==STATE_WEAPON_SELECT){if(PressY(n))p->mode=1-p->mode;if(PressA(n))p->ready=1;return;}if(g_state!=STATE_MATCH)return;if(!p->alive){if(p->draftPending)CraftInput(p,n);return;}if(PressY(n))p->mode=1-p->mode;if(p->freeze>0)p->freeze--;if(p->slow>0)p->slow--;if(p->root>0)p->root--;if(p->shock>0)p->shock--;if(p->marked>0)p->marked--;if(p->burn>0&&(LONG)(now-p->burnNext)>=0){p->burn--;p->burnNext=now+350;Damage(p,3,now);}if(PressB(n))StartReload(p,now);UpdateReload(p,now);float lx=pad->sThumbLX/32767.0f,ly=pad->sThumbLY/32767.0f,rx=pad->sThumbRX/32767.0f,ry=pad->sThumbRY/32767.0f;if(fabsf(lx)<.18f)lx=0;if(fabsf(ly)<.18f)ly=0;if(fabsf(rx)<.22f&&fabsf(ry)<.22f){rx=0;ry=0;}float nx,ny,slow=p->slow?.65f:1.0f;if(p->mode==0){p->angle=NormAngle(p->angle+rx*2.8f*dt);nx=p->x+(cosf(p->angle)*ly-sinf(p->angle)*lx)*3.2f*dt*slow;ny=p->y+(sinf(p->angle)*ly+cosf(p->angle)*lx)*3.2f*dt*slow;}else{if(rx!=0||ry!=0)p->angle=atan2f(-ry,rx);nx=p->x+lx*3.2f*dt*slow;ny=p->y-ly*3.2f*dt*slow;}if(p->freeze>0||p->root>0||p->shock>0){nx=p->x;ny=p->y;}if(!HitWall(nx+((nx>p->x)?.20f:-.20f),p->y))p->x=nx;if(!HitWall(p->x,ny+((ny>p->y)?.20f:-.20f)))p->y=ny;if(TriggerDown(n))Shoot(n,now);}
 static void UpdateProjectiles(DWORD now,float dt){
- int i;for(i=0;i<64;i++)if(g_projectiles[i].active){Projectile* q=&g_projectiles[i];Player* target=&g_p[1-q->owner];
-  if(q->wildcard==WILD_ECHO&&!q->echoed&&(DWORD)(now-q->born)>220){int k;for(k=0;k<64;k++)if(!g_projectiles[k].active){Projectile* echo=&g_projectiles[k];*echo=*q;echo->damage=(q->damage*50)/100;if(echo->damage<1)echo->damage=1;echo->wildcard=WILD_NONE;echo->echoed=1;echo->born=now;echo->life=q->life-(now-q->born);echo->active=1;q->echoed=1;break;}}
-  float nx=q->x+q->vx*dt,ny=q->y+q->vy*dt;if((DWORD)(now-q->born)>q->life){q->active=0;continue;}
+ int i;
+ for(i=0;i<64;i++)if(g_projectiles[i].active){
+  Projectile* q=&g_projectiles[i];Player* target=&g_p[1-q->owner];
+  if(q->wildcard==WILD_ECHO&&!q->echoed&&(DWORD)(now-q->born)>220){
+   int k;for(k=0;k<64;k++)if(!g_projectiles[k].active){Projectile* echo=&g_projectiles[k];*echo=*q;echo->damage=(q->damage*50)/100;if(echo->damage<1)echo->damage=1;echo->wildcard=WILD_NONE;echo->echoed=1;echo->born=now;echo->life=q->life-(now-q->born);echo->active=1;q->echoed=1;break;}
+  }
+  float nx=q->x+q->vx*dt,ny=q->y+q->vy*dt;
+  if((DWORD)(now-q->born)>q->life){q->active=0;continue;}
   int wallHit=HitWall(nx+q->radius,ny)||HitWall(nx-q->radius,ny)||HitWall(nx,ny+q->radius)||HitWall(nx,ny-q->radius);
-  if(wallHit){if(q->wildcard==WILD_PIERCE&&!q->pierced){float sp=sqrtf(q->vx*q->vx+q->vy*q->vy);if(sp<.01f)sp=.01f;nx+=q->vx/sp*1.05f;ny+=q->vy/sp*1.05f;q->pierced=1;}
+  if(wallHit){
+   if(q->wildcard==WILD_PIERCE&&!q->pierced){float sp=sqrtf(q->vx*q->vx+q->vy*q->vy);if(sp<.01f)sp=.01f;nx+=q->vx/sp*1.05f;ny+=q->vy/sp*1.05f;q->pierced=1;}
    else if((q->attack==ELEMENT_AIR||q->wildcard==WILD_RICOCHET)&&q->bounces<1){if(HitWall(nx+q->radius,q->y)||HitWall(nx-q->radius,q->y))q->vx=-q->vx;else q->vy=-q->vy;q->bounces++;nx=q->x+q->vx*dt;ny=q->y+q->vy*dt;}
-   else{q->active=0;continue;}}
+   else{q->active=0;continue;}
+  }
   float oldX=q->x,oldY=q->y,segX=nx-oldX,segY=ny-oldY,segLen=segX*segX+segY*segY;
   q->x=nx;q->y=ny;
-  if(target->alive){float t=0.0f;if(segLen>0.000001f)t=((target->x-oldX)*segX+(target->y-oldY)*segY)/segLen;if(t<0)t=0;if(t>1)t=1;
+  if(target->alive){
+   float t=0.0f;if(segLen>0.000001f)t=((target->x-oldX)*segX+(target->y-oldY)*segY)/segLen;
+   if(t<0)t=0;if(t>1)t=1;
    float closestX=oldX+segX*t,closestY=oldY+segY*t,dx=target->x-closestX,dy=target->y-closestY,rr=q->radius+.22f;
-   if(dx*dx+dy*dy<rr*rr){int dmg=q->damage;Damage(target,dmg,now);
-   if(q->element==ELEMENT_WATER)target->slow=100;if(q->element==ELEMENT_ICE)target->freeze=75;
-   if(q->element==ELEMENT_EARTH||q->element==ELEMENT_AIR){float d=sqrtf(dx*dx+dy*dy);if(d<.001f)d=.001f;float push=q->element==ELEMENT_EARTH?.38f:.25f;float px=target->x+dx/d*push,py=target->y+dy/d*push;if(!HitWall(px,target->y))target->x=px;if(!HitWall(target->x,py))target->y=py;}
-   if(q->element==ELEMENT_NATURE||q->element==ELEMENT_SHADOW){Player* owner=&g_p[q->owner];owner->hp+=q->element==ELEMENT_NATURE?4:dmg/5;if(owner->hp>owner->maxHp)owner->hp=owner->maxHp;}
-   if(q->attack==ELEMENT_FIRE||q->wildcard==WILD_VOLATILE){target->hp-=2;if(target->hp<=0){target->hp=0;target->alive=0;target->draftPending=1;target->craftSlot=0;}}
-   q->active=0;
-  }}
+   if(dx*dx+dy*dy<rr*rr){
+    int dmg=q->damage;if(target->marked>0)dmg=(dmg*150)/100;
+    Damage(target,dmg,now);
+    // Each attack family now has its own impact behavior.
+    switch(q->attack){
+     case ELEMENT_FIRE: target->burn=3;target->burnNext=now+350;break;
+     case ELEMENT_WATER: target->slow=180;target->freeze=0;break;
+     case ELEMENT_EARTH: {float d=sqrtf(dx*dx+dy*dy);if(d<.001f)d=.001f;float px=target->x+dx/d*.72f,py=target->y+dy/d*.72f;if(!HitWall(px,target->y))target->x=px;if(!HitWall(target->x,py))target->y=py;break;}
+     case ELEMENT_AIR: {int k;float d=sqrtf(dx*dx+dy*dy);if(d<.001f)d=.001f;float px=target->x+dx/d*.48f,py=target->y+dy/d*.48f;if(!HitWall(px,target->y))target->x=px;if(!HitWall(target->x,py))target->y=py;for(k=0;k<64;k++)if(g_projectiles[k].active&&g_projectiles[k].owner!=q->owner){float ax=g_projectiles[k].x-q->x,ay=g_projectiles[k].y-q->y;if(ax*ax+ay*ay<1.8f*1.8f){g_projectiles[k].vx=-g_projectiles[k].vx;g_projectiles[k].vy=-g_projectiles[k].vy;}}break;}
+     case ELEMENT_LIGHTNING: target->shock=90;target->slow=90;break;
+     case ELEMENT_ICE: target->freeze=110;target->slow=110;break;
+     case ELEMENT_NATURE: target->root=90;{Player* owner=&g_p[q->owner];owner->hp+=8;if(owner->hp>owner->maxHp)owner->hp=owner->maxHp;}break;
+     case ELEMENT_SHADOW: target->marked=150;{Player* owner=&g_p[q->owner];owner->hp+=dmg/3;if(owner->hp>owner->maxHp)owner->hp=owner->maxHp;}break;
+    }
+    // Element choice remains an independent secondary payload.
+    if(q->element==ELEMENT_WATER)target->slow+=45;
+    if(q->element==ELEMENT_ICE)target->freeze+=35;
+    if(q->element==ELEMENT_EARTH||q->element==ELEMENT_AIR){float d=sqrtf(dx*dx+dy*dy);if(d<.001f)d=.001f;float push=q->element==ELEMENT_EARTH?.24f:.16f;float px=target->x+dx/d*push,py=target->y+dy/d*push;if(!HitWall(px,target->y))target->x=px;if(!HitWall(target->x,py))target->y=py;}
+    if(q->element==ELEMENT_NATURE||q->element==ELEMENT_SHADOW){Player* owner=&g_p[q->owner];owner->hp+=q->element==ELEMENT_NATURE?3:dmg/8;if(owner->hp>owner->maxHp)owner->hp=owner->maxHp;}
+    if(q->wildcard==WILD_VOLATILE){target->hp-=3;if(target->hp<=0){target->hp=0;target->alive=0;target->draftPending=1;target->craftSlot=0;}}
+    q->active=0;
+   }
+  }
  }
 }
 static float AimAngle(Player* p,DWORD now){(void)now;return p->angle;}
@@ -372,7 +407,11 @@ static void Mode7UV(Player* p,float sx,float sy,float offset,float w,float h,flo
  float ray=p->angle+atanf(camera);
  float dy=fabsf(sy-horizon);
  if(dy<1.0f)dy=1.0f;
+ // Bound the horizon singularity so the first rows cannot smear across
+ // hundreds of world units. World-space UVs wrap in the texture sampler.
  float distance=(0.5f*(h*0.72f))/dy;
+ if(distance>16.0f)distance=16.0f;
+ if(distance<0.35f)distance=0.35f;
  float wx=p->x+cosf(ray)*distance;
  float wy=p->y+sinf(ray)*distance;
  *u=wx;*v=wy;
@@ -382,7 +421,7 @@ static void DrawMode7Ceiling(Player* p,float offset,float w,float h,float horizo
  // low while the GPU performs texture filtering and triangle rasterization.
  // At 640 pixels wide this is about 1,800 quads (10,800 vertices).
  // AddTexturedQuad4 also auto-flushes safely if a view is wider.
- const float tileW=16.0f,tileH=8.0f;
+ const float tileW=16.0f,tileH=4.0f;
  int x,y;
  if(!g_floorTexture || !g_texturePixelShader || w<=0.0f || horizon<=0.0f)return;
  g_batchTexture=g_floorTexture;
@@ -681,6 +720,41 @@ static HRESULT InitTextures() {
  if(FAILED(b))OutputDebugStringA("SplitFire360: embedded floorceiling.bmp texture load failed\\n");
  return FAILED(a)?a:b;
 }
+static int LoadPcmWave(const char* path,BYTE** outData,DWORD* outBytes,WAVEFORMATEX* outFmt) {
+ HANDLE h=CreateFileA(path,GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,NULL);
+ if(h==INVALID_HANDLE_VALUE)return 0;
+ DWORD size=GetFileSize(h,NULL),read=0;
+ if(size<44||size>32*1024*1024){CloseHandle(h);return 0;}
+ BYTE* file=(BYTE*)HeapAlloc(GetProcessHeap(),0,size);
+ if(!file){CloseHandle(h);return 0;}
+ if(!ReadFile(h,file,size,&read,NULL)||read!=size){HeapFree(GetProcessHeap(),0,file);CloseHandle(h);return 0;}
+ CloseHandle(h);
+ if(memcmp(file,"RIFF",4)||memcmp(file+8,"WAVE",4)){HeapFree(GetProcessHeap(),0,file);return 0;}
+ DWORD pos=12,dataPos=0,dataBytes=0;WAVEFORMATEX fmt;ZeroMemory(&fmt,sizeof(fmt));
+ while(pos+8<=size){
+  DWORD chunk=*(DWORD*)(file+pos+4),next=pos+8+chunk;if(next>size)break;
+  if(!memcmp(file+pos,"fmt ",4)&&chunk>=16)memcpy(&fmt,file+pos+8,chunk<sizeof(fmt)?chunk:sizeof(fmt));
+  else if(!memcmp(file+pos,"data",4)){dataPos=pos+8;dataBytes=chunk;}
+  pos=next+(chunk&1);
+ }
+ if(fmt.wFormatTag!=WAVE_FORMAT_PCM||!(fmt.wBitsPerSample==8||fmt.wBitsPerSample==16)||!fmt.nChannels||!fmt.nSamplesPerSec||!dataPos||!dataBytes){HeapFree(GetProcessHeap(),0,file);return 0;}
+ BYTE* audio=(BYTE*)HeapAlloc(GetProcessHeap(),0,dataBytes);if(!audio){HeapFree(GetProcessHeap(),0,file);return 0;}
+ memcpy(audio,file+dataPos,dataBytes);HeapFree(GetProcessHeap(),0,file);*outData=audio;*outBytes=dataBytes;*outFmt=fmt;return 1;
+}
+static void InitAudio() {
+ HRESULT hr=XAudio2Create(&g_audio,0,XAUDIO2_DEFAULT_PROCESSOR);
+ if(FAILED(hr)||!g_audio){OutputDebugStringA("SplitFire360: XAudio2 initialization failed\\n");return;}
+ hr=g_audio->CreateMasteringVoice(&g_masterVoice);
+ if(FAILED(hr)){OutputDebugStringA("SplitFire360: mastering voice creation failed\\n");return;}
+ if(LoadPcmWave("music.wav",&g_musicData,&g_musicBytes,&g_musicFormat)){
+  if(SUCCEEDED(g_audio->CreateSourceVoice(&g_musicVoice,&g_musicFormat))){
+   XAUDIO2_BUFFER mb;ZeroMemory(&mb,sizeof(mb));mb.AudioBytes=g_musicBytes;mb.pAudioData=g_musicData;mb.Flags=XAUDIO2_END_OF_STREAM;mb.LoopCount=XAUDIO2_LOOP_INFINITE;
+   if(SUCCEEDED(g_musicVoice->SubmitSourceBuffer(&mb,NULL)))g_musicVoice->Start(0);
+  }
+ }else OutputDebugStringA("SplitFire360: music.wav missing or not PCM 8/16-bit WAV\\n");
+ if(LoadPcmWave("spellcast.wav",&g_spellData,&g_spellBytes,&g_spellFormat))g_audio->CreateSourceVoice(&g_spellVoice,&g_spellFormat);
+ else OutputDebugStringA("SplitFire360: spellcast.wav missing or not PCM 8/16-bit WAV\\n");
+}
 static HRESULT InitD3D() {
  D3DPRESENT_PARAMETERS pp;
  g_d3d=Direct3DCreate9(D3D_SDK_VERSION);
@@ -704,6 +778,7 @@ static HRESULT InitD3D() {
 }
 void __cdecl main() {
  if(FAILED(InitD3D()))return;
+ InitAudio();
  InitGame();
  while(1) { UpdateGame(); Render(); }
 }
