@@ -48,7 +48,6 @@ static Player g_p[2];
 static Pad g_pad[2];
 static DWORD g_lastTick=0;
 static int g_started=0;
-static int g_winner=-1;
 
 struct Vtx { float x,y,z,rhw; DWORD color; };
 static void Rect(float x,float y,float w,float h,DWORD c) {
@@ -95,7 +94,7 @@ static void InitGame() {
   g_p[i].weapon=WEAPON_AR; g_p[i].mode=0; g_p[i].ready=0;
   ResetPlayer(i);
  }
- g_started=0; g_winner=-1;
+ g_started=0;
 }
 static int Pressed(int n, WORD mask) {
  return (g_pad[n].state.Gamepad.wButtons & mask) && !(g_pad[n].oldButtons & mask);
@@ -237,7 +236,7 @@ static void DrawRaycast(Player* p,int enemyIndex,float offset,float w,float h) {
  int col,side; float horizon=h*0.49f;
  Rect(offset,0,w,h,0xff263b55);
  Rect(offset,horizon,w,h-horizon,0xff30302c);
- for(col=0;col<(int)w;col+=2) {
+ for(col=0;col<(int)w;col+=4) {
   float camera=((float)col/w-0.5f)*1.12f;
   float ray=p->angle+atanf(camera);
   float d=RayDistance(p->x,p->y,ray,&side);
@@ -248,7 +247,7 @@ static void DrawRaycast(Player* p,int enemyIndex,float offset,float w,float h) {
   float top=horizon-wallH*0.5f;
   DWORD c=side?0xff65717c:0xff9aa8b5;
   c=Shade(c,1.0f/(1.0f+corrected*0.12f));
-  Rect(offset+(float)col,top,2.2f,wallH,c);
+  Rect(offset+(float)col,top,4.2f,wallH,c);
  }
  Player* e=&g_p[enemyIndex];
  if(e->alive) {
@@ -342,7 +341,6 @@ static void UpdateGame() {
  if(!g_started && g_p[0].ready && g_p[1].ready)g_started=1;
 }
 static void Render() {
- D3DVIEWPORT9 vp;
  g_dev->Clear(0,NULL,D3DCLEAR_TARGET,0xff080d13,1.0f,0);
  if(SUCCEEDED(g_dev->BeginScene())) {
   DrawPlayerView(0,0,SCREEN_W/2.0f);
@@ -364,7 +362,13 @@ static HRESULT InitD3D() {
  pp.hDeviceWindow=NULL; pp.Windowed=FALSE;
  pp.EnableAutoDepthStencil=FALSE;
  pp.PresentationInterval=D3DPRESENT_INTERVAL_ONE;
- return g_d3d->CreateDevice(0,D3DDEVTYPE_HAL,NULL,D3DCREATE_HARDWARE_VERTEXPROCESSING,&pp,&g_dev);
+ HRESULT hr=g_d3d->CreateDevice(0,D3DDEVTYPE_HAL,NULL,D3DCREATE_HARDWARE_VERTEXPROCESSING,&pp,&g_dev);
+ if(SUCCEEDED(hr)) {
+  g_dev->SetRenderState(D3DRS_CULLMODE,D3DCULL_NONE);
+  g_dev->SetRenderState(D3DRS_ZENABLE,FALSE);
+  g_dev->SetRenderState(D3DRS_LIGHTING,FALSE);
+ }
+ return hr;
 }
 void __cdecl main() {
  if(FAILED(InitD3D()))return;
