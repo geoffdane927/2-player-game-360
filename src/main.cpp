@@ -1,5 +1,4 @@
 #include <xtl.h>
-#include <xinput.h>
 #include <d3d9.h>
 #include <math.h>
 #include <string.h>
@@ -54,6 +53,7 @@ static int g_state=STATE_MAIN_MENU;
 static int g_menuChoice=0, g_mapChoice=0;
 static int g_editorX=1, g_editorY=1;
 static int g_customMapReady=0;
+static char g_customMap[MAP_H][MAP_W+1];
 
 enum { WEAPON_SHOTGUN=0, WEAPON_AR=1, WEAPON_SNIPER=2 };
 struct Player {
@@ -66,7 +66,9 @@ struct Player {
 struct Pad {
  XINPUT_STATE state;
  WORD oldButtons;
+ BYTE oldAnalog[8];
 };
+static HANDLE g_padHandle[2]={NULL,NULL};
 static Player g_p[2];
 static Pad g_pad[2];
 static DWORD g_lastTick=0;
@@ -98,11 +100,18 @@ static void LoadMap(int index) {
   g_map[y][MAP_W]=0;
  }
 }
+static void SaveCustomMap() {
+ memcpy(g_customMap,g_map,sizeof(g_customMap));
+ g_customMapReady=1;
+}
+static void LoadCustomMap() {
+ if(g_customMapReady)memcpy(g_map,g_customMap,sizeof(g_map));
+}
 static void ResetCustomMap() {
  int x,y;
  for(y=0;y<MAP_H;y++)for(x=0;x<MAP_W;x++)
   g_map[y][x]=(x==0||y==0||x==MAP_W-1||y==MAP_H-1)?'#':'.';
- g_customMapReady=1;
+ SaveCustomMap();
 }
 static int IsWall(int x,int y) {
  if(x<0||y<0||x>=MAP_W||y>=MAP_H) return 1;
@@ -118,8 +127,8 @@ static int HitWall(float x,float y) {
 }
 static void ResetPlayer(int n) {
  Player* p=&g_p[n];
- p->x=(n==0)?2.5f:13.5f;
- p->y=(n==0)?2.5f:13.5f;
+ p->x=(n==0)?1.5f:14.5f;
+ p->y=(n==0)?1.5f:14.5f;
  p->angle=(n==0)?0.65f:-2.5f;
  p->hp=100; p->alive=1; p->ammo=(p->weapon==WEAPON_SHOTGUN)?8:((p->weapon==WEAPON_AR)?30:5);
  p->reserve=(p->weapon==WEAPON_SHOTGUN)?32:((p->weapon==WEAPON_AR)?120:20);
@@ -132,23 +141,48 @@ static void InitGame() {
   ResetPlayer(i);
  }
  g_started=0; g_state=STATE_MAIN_MENU; g_menuChoice=0; g_mapChoice=0;
- LoadMap(0); ResetCustomMap(); LoadMap(0);
+ ResetCustomMap(); LoadMap(0);
 }
 static int Pressed(int n, WORD mask) {
  return (g_pad[n].state.Gamepad.wButtons & mask) && !(g_pad[n].oldButtons & mask);
 }
-static void ReadPads() {
+static int AnalogPressed(int n,int button) {
+ return g_pad[n].state.Gamepad.bAnalogButtons[button]>0x7f && g_pad[n].oldAnalog[button]<=0x7f;
+}
+static int PressA(int n) { return AnalogPressed(n,0); }
+static int PressB(int n) { return AnalogPressed(n,1); }
+static int PressX(int n) { return AnalogPressed(n,2); }
+static int PressY(int n) { return AnalogPressed(n,3); }
+static int TriggerDown(int n) { return g_pad[n].state.Gamepad.bAnalogButtons[7]>35; }
+static void InitPads() {
+ DWORD connected;
  int i;
+ XInitDevices(0,NULL);
+ connected=XGetDevices(XDEVICE_TYPE_GAMEPAD);
  for(i=0;i<2;i++) {
-  g_pad[i].oldButtons=g_pad[i].state.Gamepad.wButtons;
-  ZeroMemory(&g_pad[i].state,sizeof(XINPUT_STATE));
-  XInputGetState(i,&g_pad[i].state);
+  if(connected & (1<<i))
+   g_padHandle[i]=XInputOpen(XDEVICE_TYPE_GAMEPAD,i,XDEVICE_NO_SLOT,NULL);
  }
 }
-static int PressA(int n) { return Pressed(n,XINPUT_GAMEPAD_A); }
-static int PressB(int n) { return Pressed(n,XINPUT_GAMEPAD_B); }
-static int PressY(int n) { return Pressed(n,XINPUT_GAMEPAD_Y); }
-static int TriggerDown(int n) { return g_pad[n].state.Gamepad.bRightTrigger>35; }
+static void ReadPads() {
+ DWORD inserted=0,removed=0;
+ int i;
+ XGetDeviceChanges(XDEVICE_TYPE_GAMEPAD,&inserted,&removed);
+ for(i=0;i<2;i++) {
+  if(removed & (1<<i)) {
+   if(g_padHandle[i])CloseHandle(g_padHandle[i]);
+   g_padHandle[i]=NULL;
+  }
+  if(inserted & (1<<i)) {
+   if(g_padHandle[i])CloseHandle(g_padHandle[i]);
+   g_padHandle[i]=XInputOpen(XDEVICE_TYPE_GAMEPAD,i,XDEVICE_NO_SLOT,NULL);
+  }
+  g_pad[i].oldButtons=g_pad[i].state.Gamepad.wButtons;
+  memcpy(g_pad[i].oldAnalog,g_pad[i].state.Gamepad.bAnalogButtons,8);
+  ZeroMemory(&g_pad[i].state,sizeof(XINPUT_STATE));
+  if(g_padHandle[i])XInputGetState(g_padHandle[i],&g_pad[i].state);
+ }
+}
 static void CycleWeapon(Player* p,int dir) {
  p->weapon=(p->weapon+dir+3)%3;
  p->ammo=(p->weapon==WEAPON_SHOTGUN)?8:((p->weapon==WEAPON_AR)?30:5);
@@ -440,8 +474,8 @@ static void UpdateGame() {
   if(PressB(0))g_state=STATE_MAIN_MENU;
   if(PressA(0)) {
    if(g_mapChoice<3) { LoadMap(g_mapChoice); g_state=STATE_WEAPON_SELECT; g_p[0].ready=g_p[1].ready=0; }
-   else if(g_mapChoice==3) { g_state=STATE_WEAPON_SELECT; g_p[0].ready=g_p[1].ready=0; }
-   else { ResetCustomMap(); g_editorX=1; g_editorY=1; g_state=STATE_MAP_EDITOR; }
+   else if(g_mapChoice==3) { LoadCustomMap(); g_state=STATE_WEAPON_SELECT; g_p[0].ready=g_p[1].ready=0; }
+   else { LoadCustomMap(); g_editorX=1; g_editorY=1; g_state=STATE_MAP_EDITOR; }
   }
  } else if(g_state==STATE_MAP_EDITOR) {
   if(Pressed(0,XINPUT_GAMEPAD_DPAD_LEFT) && g_editorX>1)g_editorX--;
@@ -449,8 +483,8 @@ static void UpdateGame() {
   if(Pressed(0,XINPUT_GAMEPAD_DPAD_UP) && g_editorY>1)g_editorY--;
   if(Pressed(0,XINPUT_GAMEPAD_DPAD_DOWN) && g_editorY<MAP_H-2)g_editorY++;
   if(PressA(0))g_map[g_editorY][g_editorX]='#';
-  if(Pressed(0,XINPUT_GAMEPAD_X))g_map[g_editorY][g_editorX]='.';
-  if(PressB(0)) { g_state=STATE_MAP_SELECT; g_mapChoice=3; }
+  if(PressX(0))g_map[g_editorY][g_editorX]='.';
+  if(PressB(0)) { SaveCustomMap(); g_state=STATE_MAP_SELECT; g_mapChoice=3; }
  } else if(g_state==STATE_WEAPON_SELECT) {
   UpdatePlayer(0,now,dt); UpdatePlayer(1,now,dt);
   if(g_p[0].ready && g_p[1].ready) { g_state=STATE_MATCH; g_started=1; ResetPlayer(0); ResetPlayer(1); }
@@ -495,6 +529,8 @@ static HRESULT InitD3D() {
  return hr;
 }
 void __cdecl main() {
+ XInitDevices(0,NULL);
+ InitPads();
  if(FAILED(InitD3D()))return;
  InitGame();
  while(1) { UpdateGame(); Render(); }
