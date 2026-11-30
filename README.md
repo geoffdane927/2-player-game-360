@@ -64,7 +64,7 @@ Use two Xbox 360 controllers.
 | Reload | B (during a match) |
 | Choose an upgrade after dying | D-pad left/right, then A |
 | Switch Raycast / 2D view | Y |
-| Ready at weapon select | A |
+| Ready at pre-match view select | A |
 
 The pre-match screen lets each player choose their view independently; both players start with the pistol and must press A to begin. During a match, Player 1 can press Back to return to the main menu.
 
