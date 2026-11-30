@@ -415,8 +415,8 @@ static void FlushTextureBatch(IDirect3DTexture9* texture) {
  if(g_texVertCount<=0)return;
  g_dev->SetPixelShader(g_texturePixelShader);
  g_dev->SetTexture(0,texture);
- g_dev->SetSamplerState(0,D3DSAMP_ADDRESSU,D3DTADDRESS_WRAP);
- g_dev->SetSamplerState(0,D3DSAMP_ADDRESSV,D3DTADDRESS_WRAP);
+ g_dev->SetSamplerState(0,D3DSAMP_ADDRESSU,texture==g_avatarTexture?D3DTADDRESS_CLAMP:D3DTADDRESS_WRAP);
+ g_dev->SetSamplerState(0,D3DSAMP_ADDRESSV,texture==g_avatarTexture?D3DTADDRESS_CLAMP:D3DTADDRESS_WRAP);
  g_dev->SetSamplerState(0,D3DSAMP_MINFILTER,D3DTEXF_LINEAR);
  g_dev->SetSamplerState(0,D3DSAMP_MAGFILTER,D3DTEXF_LINEAR);
  g_dev->SetSamplerState(0,D3DSAMP_MIPFILTER,D3DTEXF_LINEAR);
