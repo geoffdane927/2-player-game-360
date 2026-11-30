@@ -1,0 +1,21 @@
+Microsoft Visual Studio Solution File, Format Version 11.00
+# Visual Studio 2010
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "SplitFire360", "SplitFire360.vcxproj", "{A81B3D9C-46E1-4C4F-A2A0-2D38B9A73610}"
+EndProject
+Global
+  GlobalSection(SolutionConfigurationPlatforms) = preSolution
+    Debug|Xbox 360 = Debug|Xbox 360
+    Release|Xbox 360 = Release|Xbox 360
+  EndGlobalSection
+  GlobalSection(ProjectConfigurationPlatforms) = postSolution
+    {A81B3D9C-46E1-4C4F-A2A0-2D38B9A73610}.Debug|Xbox 360.ActiveCfg = Debug|Xbox 360
+    {A81B3D9C-46E1-4C4F-A2A0-2D38B9A73610}.Debug|Xbox 360.Build.0 = Debug|Xbox 360
+    {A81B3D9C-46E1-4C4F-A2A0-2D38B9A73610}.Debug|Xbox 360.Deploy.0 = Debug|Xbox 360
+    {A81B3D9C-46E1-4C4F-A2A0-2D38B9A73610}.Release|Xbox 360.ActiveCfg = Release|Xbox 360
+    {A81B3D9C-46E1-4C4F-A2A0-2D38B9A73610}.Release|Xbox 360.Build.0 = Release|Xbox 360
+    {A81B3D9C-46E1-4C4F-A2A0-2D38B9A73610}.Release|Xbox 360.Deploy.0 = Release|Xbox 360
+  EndGlobalSection
+  GlobalSection(SolutionProperties) = preSolution
+    HideSolutionNode = FALSE
+  EndGlobalSection
+EndGlobal
