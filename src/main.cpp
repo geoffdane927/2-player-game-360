@@ -329,15 +329,18 @@ static void Draw2D(Player* p,int enemyIndex,float offset,float w,float h) {
   }
  }
 }
-static void AddTexturedQuad(float x0,float y0,float x1,float y1,float u0,float v0,float u1,float v1,DWORD color) {
+static void AddTexturedQuad4(float x0,float y0,float x1,float y1,float u00,float v00,float u10,float v10,float u01,float v01,float u11,float v11,DWORD color) {
  if(g_texVertCount+6>90000)return;
  float r=((color>>16)&255)/255.0f,g=((color>>8)&255)/255.0f,b=(color&255)/255.0f;
- Vtx a={x0,y0,0,1,r,g,b,1,u0,v0};
- Vtx c={x1,y0,0,1,r,g,b,1,u1,v0};
- Vtx d={x0,y1,0,1,r,g,b,1,u0,v1};
- Vtx e={x1,y1,0,1,r,g,b,1,u1,v1};
+ Vtx a={x0,y0,0,1,r,g,b,1,u00,v00};
+ Vtx c={x1,y0,0,1,r,g,b,1,u10,v10};
+ Vtx d={x0,y1,0,1,r,g,b,1,u01,v01};
+ Vtx e={x1,y1,0,1,r,g,b,1,u11,v11};
  g_texVerts[g_texVertCount++]=a;g_texVerts[g_texVertCount++]=c;g_texVerts[g_texVertCount++]=d;
  g_texVerts[g_texVertCount++]=d;g_texVerts[g_texVertCount++]=c;g_texVerts[g_texVertCount++]=e;
+}
+static void AddTexturedQuad(float x0,float y0,float x1,float y1,float u0,float v0,float u1,float v1,DWORD color) {
+ AddTexturedQuad4(x0,y0,x1,y1,u0,v0,u1,v0,u0,v1,u1,v1,color);
 }
 static void FlushTextureBatch(IDirect3DTexture9* texture) {
  if(g_texVertCount<=0)return;
@@ -369,21 +372,25 @@ static void DrawMode7FloorCeiling(Player* p,float offset,float w,float h,float h
  g_texVertCount=0;
  for(y=0;y+ys<horizon;y+=(int)ys) {
   for(x=0;x<(int)w;x+=(int)xs) {
-   float u0,v0,u1,v1;
+   float u00,v00,u10,v10,u01,v01,u11,v11;
    float x1=(float)x+xs;if(x1>w)x1=w;
-   Mode7UV(p,offset+x,(float)y,offset,w,h,horizon,&u0,&v0);
-   Mode7UV(p,offset+x1,(float)y,offset,w,h,horizon,&u1,&v1);
-   AddTexturedQuad(offset+x,(float)y,offset+x1,(float)y+ys,u0,v0,u1,v1,0xffffffff);
+   Mode7UV(p,offset+x,(float)y,offset,w,h,horizon,&u00,&v00);
+   Mode7UV(p,offset+x1,(float)y,offset,w,h,horizon,&u10,&v10);
+   Mode7UV(p,offset+x,(float)y+ys,offset,w,h,horizon,&u01,&v01);
+   Mode7UV(p,offset+x1,(float)y+ys,offset,w,h,horizon,&u11,&v11);
+   AddTexturedQuad4(offset+x,(float)y,offset+x1,(float)y+ys,u00,v00,u10,v10,u01,v01,u11,v11,0xffffffff);
   }
  }
  y=((int)(horizon/ys)+1)*(int)ys;
  for(;y+ys<=h;y+=(int)ys) {
   for(x=0;x<(int)w;x+=(int)xs) {
-   float u0,v0,u1,v1;
+   float u00,v00,u10,v10,u01,v01,u11,v11;
    float x1=(float)x+xs;if(x1>w)x1=w;
-   Mode7UV(p,offset+x,(float)y,offset,w,h,horizon,&u0,&v0);
-   Mode7UV(p,offset+x1,(float)y,offset,w,h,horizon,&u1,&v1);
-   AddTexturedQuad(offset+x,(float)y,offset+x1,(float)y+ys,u0,v0,u1,v1,0xffffffff);
+   Mode7UV(p,offset+x,(float)y,offset,w,h,horizon,&u00,&v00);
+   Mode7UV(p,offset+x1,(float)y,offset,w,h,horizon,&u10,&v10);
+   Mode7UV(p,offset+x,(float)y+ys,offset,w,h,horizon,&u01,&v01);
+   Mode7UV(p,offset+x1,(float)y+ys,offset,w,h,horizon,&u11,&v11);
+   AddTexturedQuad4(offset+x,(float)y,offset+x1,(float)y+ys,u00,v00,u10,v10,u01,v01,u11,v11,0xffffffff);
   }
  }
  FlushTextureBatch(g_floorTexture);
@@ -407,7 +414,7 @@ static void DrawTexturedWalls(Player* p,float offset,float w,float h,float horiz
   if((side==0&&cosf(ray)>0)||(side==1&&sinf(ray)<0))hit=1.0f-hit;
   float vt=(clipTop-top)/wallH,vb=(clipBottom-top)/wallH;
   DWORD shade=Shade(0xffffffff,1.0f/(1.0f+corrected*0.12f));
-  AddTexturedQuad(offset+(float)col,clipTop,offset+(float)col+4.2f,clipBottom,hit,vt,hit+1.0f,vb,shade);
+  AddTexturedQuad(offset+(float)col,clipTop,offset+(float)col+4.2f,clipBottom,hit,vt,hit,vb,shade);
  }
  FlushTextureBatch(g_wallTexture);
 }
