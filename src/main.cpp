@@ -109,7 +109,7 @@ static char g_customMap[MAP_H][MAP_W+1];
 enum { ELEMENT_FIRE=0,ELEMENT_WATER,ELEMENT_EARTH,ELEMENT_AIR,ELEMENT_LIGHTNING,ELEMENT_ICE,ELEMENT_NATURE,ELEMENT_SHADOW,ELEMENT_COUNT };
 enum { WILD_NONE=0,WILD_OVERCHARGE,WILD_SPLIT,WILD_HEAVY,WILD_RAPID,WILD_PIERCE,WILD_FAN,WILD_RICOCHET,WILD_TWIN,WILD_VOLATILE,WILD_LONGSHOT,WILD_COMPACT,WILD_ECHO,WILD_COUNT };
 struct Player { float x,y,angle;int hp,ammo,reserve,mode,ready,alive;DWORD nextShot,respawnAt,reloadAt;int reloading,draftPending,craftSlot,attackType,elementType,wildcardType,maxHp,freeze,slow;float damageMult,moveMult,fireMult;DWORD lastRegen; };
-struct Projectile { float x,y,vx,vy,radius;int owner,damage,element,attack,active,wildcard,pierced,bounces;DWORD born,life; };
+struct Projectile { float x,y,vx,vy,radius;int owner,damage,element,attack,active,wildcard,pierced,bounces,echoed;DWORD born,life; };
 
 struct Pad {
  XINPUT_STATE state;
@@ -231,7 +231,7 @@ static const char* CraftName(Player* p){if(p->attackType==ELEMENT_WATER&&p->elem
 static void FinishCraft(Player* p){p->draftPending=0;p->alive=1;p->hp=p->maxHp>0?p->maxHp:100;p->x=p==&g_p[0]?1.5f:14.5f;p->y=p==&g_p[0]?1.5f:14.5f;p->ammo=5;p->reloading=0;p->nextShot=0;p->freeze=0;p->slow=0;}
 static void CraftInput(Player* p,int n){if(Pressed(n,XINPUT_GAMEPAD_DPAD_LEFT))p->craftSlot=(p->craftSlot+2)%3;if(Pressed(n,XINPUT_GAMEPAD_DPAD_RIGHT))p->craftSlot=(p->craftSlot+1)%3;if(Pressed(n,XINPUT_GAMEPAD_DPAD_UP)||Pressed(n,XINPUT_GAMEPAD_DPAD_DOWN)){int d=Pressed(n,XINPUT_GAMEPAD_DPAD_UP)?1:-1;if(p->craftSlot==0)p->attackType=(p->attackType+d+ELEMENT_COUNT)%ELEMENT_COUNT;else if(p->craftSlot==1)p->elementType=(p->elementType+d+ELEMENT_COUNT)%ELEMENT_COUNT;else p->wildcardType=(p->wildcardType+d+WILD_COUNT)%WILD_COUNT;}if(PressA(n))FinishCraft(p);}
 static void Damage(Player* p,int amount,DWORD now){p->hp-=amount;if(p->hp<=0){p->hp=0;p->alive=0;p->draftPending=1;p->craftSlot=0;}}
-static void SpawnProjectile(Player* p,int n,DWORD now,float angle,float speed,float radius,int damage,int element,int attack,int life,int wildcard){int i;for(i=0;i<64;i++)if(!g_projectiles[i].active){Projectile* q=&g_projectiles[i];q->x=p->x+cosf(angle)*.28f;q->y=p->y+sinf(angle)*.28f;q->vx=cosf(angle)*speed;q->vy=sinf(angle)*speed;q->radius=radius;q->damage=damage;q->element=element;q->attack=attack;q->owner=n;q->born=now;q->life=(DWORD)life;q->wildcard=wildcard;q->pierced=0;q->bounces=0;q->active=1;break;}}
+static void SpawnProjectile(Player* p,int n,DWORD now,float angle,float speed,float radius,int damage,int element,int attack,int life,int wildcard){int i;for(i=0;i<64;i++)if(!g_projectiles[i].active){Projectile* q=&g_projectiles[i];q->x=p->x+cosf(angle)*.28f;q->y=p->y+sinf(angle)*.28f;q->vx=cosf(angle)*speed;q->vy=sinf(angle)*speed;q->radius=radius;q->damage=damage;q->element=element;q->attack=attack;q->owner=n;q->born=now;q->life=(DWORD)life;q->wildcard=wildcard;q->pierced=0;q->bounces=0;q->echoed=0;q->active=1;break;}}
 static void Shoot(int n,DWORD now){
  Player* p=&g_p[n];if(!p->alive||p->draftPending||p->reloading||(LONG)(now-p->nextShot)<0)return;if(p->ammo<=0){StartReload(p,now);return;}if(p->freeze>0)return;p->ammo--;
  int a=p->attackType,e=p->elementType,w=p->wildcardType;float speed=6,radius=.15f,cooldown=420;int damage=18,life=1600;
@@ -251,25 +251,33 @@ static void Shoot(int n,DWORD now){
 
 static void UpdatePlayer(int n,DWORD now,float dt){Player* p=&g_p[n];XINPUT_GAMEPAD* pad=&g_pad[n].state.Gamepad;if(g_state==STATE_WEAPON_SELECT){if(PressY(n))p->mode=1-p->mode;if(PressA(n))p->ready=1;return;}if(g_state!=STATE_MATCH)return;if(!p->alive){if(p->draftPending)CraftInput(p,n);return;}if(PressY(n))p->mode=1-p->mode;if(p->freeze>0)p->freeze--;if(p->slow>0)p->slow--;if(PressB(n))StartReload(p,now);UpdateReload(p,now);float lx=pad->sThumbLX/32767.0f,ly=pad->sThumbLY/32767.0f,rx=pad->sThumbRX/32767.0f,ry=pad->sThumbRY/32767.0f;if(fabsf(lx)<.18f)lx=0;if(fabsf(ly)<.18f)ly=0;if(fabsf(rx)<.22f&&fabsf(ry)<.22f){rx=0;ry=0;}float nx,ny,slow=p->slow?.65f:1.0f;if(p->mode==0){p->angle=NormAngle(p->angle+rx*2.8f*dt);nx=p->x+(cosf(p->angle)*ly-sinf(p->angle)*lx)*3.2f*dt*slow;ny=p->y+(sinf(p->angle)*ly+cosf(p->angle)*lx)*3.2f*dt*slow;}else{if(rx!=0||ry!=0)p->angle=atan2f(-ry,rx);nx=p->x+lx*3.2f*dt*slow;ny=p->y-ly*3.2f*dt*slow;}if(p->freeze>0){nx=p->x;ny=p->y;}if(!HitWall(nx+((nx>p->x)?.20f:-.20f),p->y))p->x=nx;if(!HitWall(p->x,ny+((ny>p->y)?.20f:-.20f)))p->y=ny;if(TriggerDown(n))Shoot(n,now);}
 static void UpdateProjectiles(DWORD now,float dt){
- int i;for(i=0;i<64;i++)if(g_projectiles[i].active){Projectile* q=&g_projectiles[i];Player* target=&g_p[1-q->owner];float nx=q->x+q->vx*dt,ny=q->y+q->vy*dt;
- if((DWORD)(now-q->born)>q->life){q->active=0;continue;}
- int wallHit=HitWall(nx+q->radius,ny)||HitWall(nx-q->radius,ny)||HitWall(nx,ny+q->radius)||HitWall(nx,ny-q->radius);
- if(wallHit){if(q->wildcard==WILD_PIERCE&&!q->pierced){float sp=sqrtf(q->vx*q->vx+q->vy*q->vy);if(sp<.01f)sp=.01f;nx+=q->vx/sp*1.05f;ny+=q->vy/sp*1.05f;q->pierced=1;}
- else if((q->attack==ELEMENT_AIR||q->wildcard==WILD_RICOCHET)&&q->bounces<1){if(HitWall(nx+q->radius,q->y)||HitWall(nx-q->radius,q->y))q->vx=-q->vx;else q->vy=-q->vy;q->bounces++;nx=q->x+q->vx*dt;ny=q->y+q->vy*dt;}
- else{q->active=0;continue;}}
- q->x=nx;q->y=ny;if(target->alive){float dx=target->x-q->x,dy=target->y-q->y,rr=q->radius+.22f;if(dx*dx+dy*dy<rr*rr){int dmg=q->damage;Damage(target,dmg,now);
- if(q->element==ELEMENT_WATER)target->slow=100;if(q->element==ELEMENT_ICE)target->freeze=75;
- if(q->element==ELEMENT_EARTH||q->element==ELEMENT_AIR){float d=sqrtf(dx*dx+dy*dy);if(d<.001f)d=.001f;float push=q->element==ELEMENT_EARTH?.38f:.25f;float px=target->x+dx/d*push,py=target->y+dy/d*push;if(!HitWall(px,target->y))target->x=px;if(!HitWall(target->x,py))target->y=py;}
- if(q->element==ELEMENT_NATURE||q->element==ELEMENT_SHADOW){Player* owner=&g_p[q->owner];owner->hp+=q->element==ELEMENT_NATURE?4:dmg/5;if(owner->hp>owner->maxHp)owner->hp=owner->maxHp;}
- if(q->attack==ELEMENT_FIRE||q->wildcard==WILD_VOLATILE){int extra=2;target->hp-=extra;if(target->hp<=0){target->hp=0;target->alive=0;target->draftPending=1;target->craftSlot=0;}}
- q->active=0;}}
+ int i;for(i=0;i<64;i++)if(g_projectiles[i].active){Projectile* q=&g_projectiles[i];Player* target=&g_p[1-q->owner];
+  if(q->wildcard==WILD_ECHO&&!q->echoed&&(DWORD)(now-q->born)>220){int k;for(k=0;k<64;k++)if(!g_projectiles[k].active){Projectile* echo=&g_projectiles[k];*echo=*q;echo->damage=(q->damage*50)/100;if(echo->damage<1)echo->damage=1;echo->wildcard=WILD_NONE;echo->echoed=1;echo->born=now;echo->life=q->life-(now-q->born);echo->active=1;q->echoed=1;break;}}
+  float nx=q->x+q->vx*dt,ny=q->y+q->vy*dt;if((DWORD)(now-q->born)>q->life){q->active=0;continue;}
+  int wallHit=HitWall(nx+q->radius,ny)||HitWall(nx-q->radius,ny)||HitWall(nx,ny+q->radius)||HitWall(nx,ny-q->radius);
+  if(wallHit){if(q->wildcard==WILD_PIERCE&&!q->pierced){float sp=sqrtf(q->vx*q->vx+q->vy*q->vy);if(sp<.01f)sp=.01f;nx+=q->vx/sp*1.05f;ny+=q->vy/sp*1.05f;q->pierced=1;}
+   else if((q->attack==ELEMENT_AIR||q->wildcard==WILD_RICOCHET)&&q->bounces<1){if(HitWall(nx+q->radius,q->y)||HitWall(nx-q->radius,q->y))q->vx=-q->vx;else q->vy=-q->vy;q->bounces++;nx=q->x+q->vx*dt;ny=q->y+q->vy*dt;}
+   else{q->active=0;continue;}}
+  q->x=nx;q->y=ny;
+  if(target->alive){float dx=target->x-q->x,dy=target->y-q->y,rr=q->radius+.22f;if(dx*dx+dy*dy<rr*rr){int dmg=q->damage;Damage(target,dmg,now);
+   if(q->element==ELEMENT_WATER)target->slow=100;if(q->element==ELEMENT_ICE)target->freeze=75;
+   if(q->element==ELEMENT_EARTH||q->element==ELEMENT_AIR){float d=sqrtf(dx*dx+dy*dy);if(d<.001f)d=.001f;float push=q->element==ELEMENT_EARTH?.38f:.25f;float px=target->x+dx/d*push,py=target->y+dy/d*push;if(!HitWall(px,target->y))target->x=px;if(!HitWall(target->x,py))target->y=py;}
+   if(q->element==ELEMENT_NATURE||q->element==ELEMENT_SHADOW){Player* owner=&g_p[q->owner];owner->hp+=q->element==ELEMENT_NATURE?4:dmg/5;if(owner->hp>owner->maxHp)owner->hp=owner->maxHp;}
+   if(q->attack==ELEMENT_FIRE||q->wildcard==WILD_VOLATILE){target->hp-=2;if(target->hp<=0){target->hp=0;target->alive=0;target->draftPending=1;target->craftSlot=0;}}
+   q->active=0;
+  }}
  }
 }
 static float AimAngle(Player* p,DWORD now){(void)now;return p->angle;}
-static void DrawProjectiles2D(float ox,float oy,float cell){int i;for(i=0;i<64;i++)if(g_projectiles[i].active){Projectile* q=&g_projectiles[i];float r=q->radius*cell;DWORD c=ElementColor(q->element);
- if(q->attack==ELEMENT_LIGHTNING)Rect(ox+q->x*cell-1,oy+q->y*cell-r*2,2,r*4,c);
- else if(q->attack==ELEMENT_AIR)Rect(ox+q->x*cell-r*1.5f,oy+q->y*cell-r*.45f,r*3,r*.9f,c);
- else Rect(ox+q->x*cell-r,oy+q->y*cell-r,r*2,r*2,c);
+static void DrawProjectiles2D(float ox,float oy,float cell){int i;for(i=0;i<64;i++)if(g_projectiles[i].active){Projectile* q=&g_projectiles[i];float x=ox+q->x*cell,y=oy+q->y*cell,r=q->radius*cell;DWORD c=ElementColor(q->element);
+ if(q->attack==ELEMENT_LIGHTNING){Rect(x-1,y-r*2,2,r*4,c);Rect(x-4,y-1,8,2,c);}
+ else if(q->attack==ELEMENT_EARTH){Rect(x-r,y-r,r*2,r*2,c);Rect(x-r*.35f,y-r*.35f,r*.7f,r*.7f,0xffe0c39a);}
+ else if(q->attack==ELEMENT_AIR){Rect(x-r*1.6f,y-r*.4f,r*3.2f,r*.8f,c);}
+ else if(q->attack==ELEMENT_NATURE){Rect(x-r*.35f,y-r*1.6f,r*.7f,r*3.2f,c);Rect(x-r*1.2f,y-r*.7f,r*2.4f,r*.6f,c);}
+ else if(q->attack==ELEMENT_ICE){Rect(x-r*.7f,y-r*1.4f,r*1.4f,r*2.8f,c);Rect(x-r*1.4f,y-r*.7f,r*2.8f,r*1.4f,c);}
+ else if(q->attack==ELEMENT_SHADOW){Rect(x-r*1.25f,y-r*1.25f,r*2.5f,r*2.5f,0xff604078);Rect(x-r*.65f,y-r*.65f,r*1.3f,r*1.3f,c);}
+ else if(q->attack==ELEMENT_WATER){Rect(x-r*.45f,y-r*1.1f,r*.9f,r*2.2f,c);Rect(x-r*.9f,y-r*.35f,r*1.8f,r*.7f,c);}
+ else{Rect(x-r,y-r,r*2,r*2,c);Rect(x-r*.4f,y-r*.4f,r*.8f,r*.8f,0xffffd47a);}
 }}
 static void Draw2D(Player* p,int enemyIndex,float offset,float w,float h) {
  int x,y; float cell=((w<h-75.0f)?w:(h-75.0f))/MAP_H;
@@ -320,7 +328,15 @@ static void DrawRaycast(Player* p,int enemyIndex,float offset,float w,float h) {
   Rect(offset+(float)col,top,4.2f,wallH,c);
  }
  Player* e=&g_p[enemyIndex];
- for(int m=0;m<64;m++)if(g_projectiles[m].active){Projectile* q=&g_projectiles[m];float dx=q->x-p->x,dy=q->y-p->y,d=sqrtf(dx*dx+dy*dy),a=NormAngle(atan2f(dy,dx)-p->angle);if(d>.10f&&fabsf(a)<.72f&&d<RayDistance(p->x,p->y,atan2f(dy,dx),NULL)){float sx=offset+w*.5f+(a/1.12f)*w,size=(h*.15f)/d;if(size<4)size=4;if(size>h*.12f)size=h*.12f;Rect(sx-size*.5f,horizon-size*.5f,size,size,ElementColor(q->element));}}
+ for(int m=0;m<64;m++)if(g_projectiles[m].active){Projectile* q=&g_projectiles[m];float dx=q->x-p->x,dy=q->y-p->y,d=sqrtf(dx*dx+dy*dy),a=NormAngle(atan2f(dy,dx)-p->angle);
+  if(d>.10f&&fabsf(a)<.72f&&d<RayDistance(p->x,p->y,atan2f(dy,dx),NULL)){float sx=offset+w*.5f+(a/1.12f)*w,size=(h*.15f)/d;if(size<4)size=4;if(size>h*.12f)size=h*.12f;DWORD c=ElementColor(q->element);
+   if(q->attack==ELEMENT_LIGHTNING){Rect(sx-1,horizon-size*1.8f,2,size*3.6f,c);Rect(sx-size*.35f,horizon-1,size*.7f,2,c);}
+   else if(q->attack==ELEMENT_AIR)Rect(sx-size*.9f,horizon-size*.22f,size*1.8f,size*.44f,c);
+   else if(q->attack==ELEMENT_NATURE){Rect(sx-size*.2f,horizon-size,size*.4f,size*2,c);Rect(sx-size*.7f,horizon-size*.3f,size*1.4f,size*.3f,c);}
+   else if(q->attack==ELEMENT_ICE){Rect(sx-size*.35f,horizon-size,size*.7f,size*2,c);Rect(sx-size*.7f,horizon-size*.35f,size*1.4f,size*.7f,c);}
+   else if(q->attack==ELEMENT_SHADOW){Rect(sx-size*.6f,horizon-size*.6f,size*1.2f,size*1.2f,0xff604078);Rect(sx-size*.3f,horizon-size*.3f,size*.6f,size*.6f,c);}
+   else Rect(sx-size*.5f,horizon-size*.5f,size,size,c);
+  }}
  if(e->alive) {
   float dx=e->x-p->x,dy=e->y-p->y;
   float d=sqrtf(dx*dx+dy*dy);
