@@ -219,10 +219,10 @@ static void UpdatePlayer(int n,DWORD now,float dt) {
  if(!HitWall(p->x,ny+((ny>p->y)?0.20f:-0.20f)))p->y=ny;
  if(TriggerDown(n))Shoot(n,now);
 }
-static void Draw2D(Player* p,int enemyIndex,float w,float h) {
+static void Draw2D(Player* p,int enemyIndex,float offset,float w,float h) {
  int x,y; float cell=(h-75.0f)/MAP_H;
- float ox=(w-MAP_W*cell)*0.5f,oy=38.0f;
- Rect(0,0,w,h,0xff101923);
+ float ox=offset+(w-MAP_W*cell)*0.5f,oy=38.0f;
+ Rect(offset,0,w,h,0xff101923);
  for(y=0;y<MAP_H;y++)for(x=0;x<MAP_W;x++) {
   DWORD c=IsWall(x,y)?0xff596777:0xff202e39;
   Rect(ox+x*cell,oy+y*cell,cell-1,cell-1,c);
@@ -233,10 +233,10 @@ static void Draw2D(Player* p,int enemyIndex,float w,float h) {
  }
  Rect(ox+p->x*cell-cell*0.18f,oy+p->y*cell-cell*0.18f,cell*0.36f,cell*0.36f,0xff55dfff);
 }
-static void DrawRaycast(Player* p,int enemyIndex,float w,float h) {
+static void DrawRaycast(Player* p,int enemyIndex,float offset,float w,float h) {
  int col,side; float horizon=h*0.49f;
- Rect(0,0,w,h,0xff263b55);
- Rect(0,horizon,w,h-horizon,0xff30302c);
+ Rect(offset,0,w,h,0xff263b55);
+ Rect(offset,horizon,w,h-horizon,0xff30302c);
  for(col=0;col<(int)w;col+=2) {
   float camera=((float)col/w-0.5f)*1.12f;
   float ray=p->angle+atanf(camera);
@@ -248,7 +248,7 @@ static void DrawRaycast(Player* p,int enemyIndex,float w,float h) {
   float top=horizon-wallH*0.5f;
   DWORD c=side?0xff65717c:0xff9aa8b5;
   c=Shade(c,1.0f/(1.0f+corrected*0.12f));
-  Rect((float)col,top,2.2f,wallH,c);
+  Rect(offset+(float)col,top,2.2f,wallH,c);
  }
  Player* e=&g_p[enemyIndex];
  if(e->alive) {
@@ -257,18 +257,18 @@ static void DrawRaycast(Player* p,int enemyIndex,float w,float h) {
   float a=NormAngle(atan2f(dy,dx)-p->angle);
   float wall=RayDistance(p->x,p->y,atan2f(dy,dx),NULL);
   if(d<wall && fabsf(a)<0.72f) {
-   float sx=w*0.5f+(a/1.12f)*w;
+   float sx=offset+w*0.5f+(a/1.12f)*w;
    float size=(h*0.48f)/d;
    if(size>h*0.65f)size=h*0.65f;
    Rect(sx-size*0.22f,horizon-size*0.5f,size*0.44f,size,0xffd84b4b);
   }
  }
  // Crosshair
- Rect(w*0.5f-9,horizon-1,18,2,0xffffffff);
- Rect(w*0.5f-1,horizon-9,2,18,0xffffffff);
+ Rect(offset+w*0.5f-9,horizon-1,18,2,0xffffffff);
+ Rect(offset+w*0.5f-1,horizon-9,2,18,0xffffffff);
  // Weapon silhouette
- Rect(w*0.5f-28,h-66,56,44,0xff111820);
- Rect(w*0.5f-8,h-84,16,24,0xff202b36);
+ Rect(offset+w*0.5f-28,h-66,56,44,0xff111820);
+ Rect(offset+w*0.5f-8,h-84,16,24,0xff202b36);
 }
 
 static const BYTE g_font[36][5] = {
@@ -294,48 +294,44 @@ static void DrawString(const char* text,float x,float y,float scale,DWORD color)
  }
 }
 
-static void DrawHealth(Player* p,float w) {
- Rect(14,12,w-28,10,0xff343c45);
- Rect(14,12,(w-28)*(p->hp/100.0f),10,p->hp>35?0xff38c878:0xffe34c4c);
- Rect(14,27,(w-28)*(p->ammo/(float)WeaponMag(p->weapon)),5,0xffe5c15c);
- DrawString(p->weapon==WEAPON_SHOTGUN?"SHOTGUN":(p->weapon==WEAPON_SNIPER?"SNIPER":"ASSAULT RIFLE"),14,42,2.0f,0xffffffff);
+static void DrawHealth(Player* p,float offset,float w) {
+ Rect(offset+14,12,w-28,10,0xff343c45);
+ Rect(offset+14,12,(w-28)*(p->hp/100.0f),10,p->hp>35?0xff38c878:0xffe34c4c);
+ Rect(offset+14,27,(w-28)*(p->ammo/(float)WeaponMag(p->weapon)),5,0xffe5c15c);
+ DrawString(p->weapon==WEAPON_SHOTGUN?"SHOTGUN":(p->weapon==WEAPON_SNIPER?"SNIPER":"ASSAULT RIFLE"),offset+14,42,2.0f,0xffffffff);
 }
-static void DrawMenuPanel(int n,float w,float h) {
+static void DrawMenuPanel(int n,float offset,float w,float h) {
  Player* p=&g_p[n];
  DWORD accent=n==0?0xff38bde8:0xffef9a45;
- Rect(0,0,w,h,0xff101923);
- Rect(30,35,w-60,h-70,0xff1d2a36);
- Rect(30,35,w-60,8,accent);
- DrawString(n==0?"PLAYER 1":"PLAYER 2",65,65,5.0f,0xffffffff);
- DrawString("CHOOSE WEAPON",65,105,3.0f,0xffd5e0e8);
+ Rect(offset,0,w,h,0xff101923);
+ Rect(offset+30,35,w-60,h-70,0xff1d2a36);
+ Rect(offset+30,35,w-60,8,accent);
+ DrawString(n==0?"PLAYER 1":"PLAYER 2",offset+65,65,5.0f,0xffffffff);
+ DrawString("CHOOSE WEAPON",offset+65,105,3.0f,0xffd5e0e8);
  // Three weapon cards
- Rect(60,145,w-120,64,p->weapon==WEAPON_SHOTGUN?accent:0xff344452);
- DrawString("SHOTGUN",90,165,5.0f,0xffffffff);
- Rect(60,225,w-120,64,p->weapon==WEAPON_AR?accent:0xff344452);
- DrawString("ASSAULT RIFLE",90,245,4.0f,0xffffffff);
- Rect(60,305,w-120,64,p->weapon==WEAPON_SNIPER?accent:0xff344452);
- DrawString("SNIPER",90,325,5.0f,0xffffffff);
+ Rect(offset+60,145,w-120,64,p->weapon==WEAPON_SHOTGUN?accent:0xff344452);
+ DrawString("SHOTGUN",offset+90,165,5.0f,0xffffffff);
+ Rect(offset+60,225,w-120,64,p->weapon==WEAPON_AR?accent:0xff344452);
+ DrawString("ASSAULT RIFLE",offset+90,245,4.0f,0xffffffff);
+ Rect(offset+60,305,w-120,64,p->weapon==WEAPON_SNIPER?accent:0xff344452);
+ DrawString("SNIPER",offset+90,325,5.0f,0xffffffff);
  // Mode selector
- Rect(60,405,(w-140)*0.5f,48,p->mode==0?accent:0xff344452);
- DrawString("RAYCAST",80,421,3.0f,0xffffffff);
- Rect(80+(w-140)*0.5f,405,(w-140)*0.5f,48,p->mode==1?accent:0xff344452);
- DrawString("2D",100+(w-140)*0.5f,421,4.0f,0xffffffff);
- Rect(60,500,w-120,18,p->ready?0xff39c978:0xff5b6670);
- DrawString(p->ready?"READY":"PRESS A TO READY",65,540,3.0f,0xffffffff);
- DrawString("Y SWITCH VIEW",65,575,2.0f,0xffaab8c5);
- DrawString("DPAD SELECT WEAPON",65,595,2.0f,0xffaab8c5);
+ Rect(offset+60,405,(w-140)*0.5f,48,p->mode==0?accent:0xff344452);
+ DrawString("RAYCAST",offset+80,421,3.0f,0xffffffff);
+ Rect(offset+80+(w-140)*0.5f,405,(w-140)*0.5f,48,p->mode==1?accent:0xff344452);
+ DrawString("2D",offset+100+(w-140)*0.5f,421,4.0f,0xffffffff);
+ Rect(offset+60,500,w-120,18,p->ready?0xff39c978:0xff5b6670);
+ DrawString(p->ready?"READY":"PRESS A TO READY",offset+65,540,3.0f,0xffffffff);
+ DrawString("Y SWITCH VIEW",offset+65,575,2.0f,0xffaab8c5);
+ DrawString("DPAD SELECT WEAPON",offset+65,595,2.0f,0xffaab8c5);
 }
 static void DrawPlayerView(int n,float x,float w) {
  Player* p=&g_p[n];
- D3DVIEWPORT9 view;
- ZeroMemory(&view,sizeof(view));
- view.X=(DWORD)x; view.Y=0; view.Width=(DWORD)w; view.Height=SCREEN_H; view.MinZ=0.0f; view.MaxZ=1.0f;
- g_dev->SetViewport(&view);
- if(!g_started) { DrawMenuPanel(n,w,(float)SCREEN_H); return; }
- if(p->mode==0)DrawRaycast(p,1-n,w,(float)SCREEN_H);
- else Draw2D(p,1-n,w,(float)SCREEN_H);
- DrawHealth(p,w);
- if(!p->alive)Rect(w*0.25f,SCREEN_H*0.43f,w*0.5f,40,0xff9d2424);
+ if(!g_started) { DrawMenuPanel(n,x,w,(float)SCREEN_H); return; }
+ if(p->mode==0)DrawRaycast(p,1-n,x,w,(float)SCREEN_H);
+ else Draw2D(p,1-n,x,w,(float)SCREEN_H);
+ DrawHealth(p,x,w);
+ if(!p->alive)Rect(x+w*0.25f,SCREEN_H*0.43f,w*0.5f,40,0xff9d2424);
 }
 static void UpdateGame() {
  DWORD now=GetTickCount();
@@ -351,9 +347,7 @@ static void Render() {
  if(SUCCEEDED(g_dev->BeginScene())) {
   DrawPlayerView(0,0,SCREEN_W/2.0f);
   DrawPlayerView(1,SCREEN_W/2.0f,SCREEN_W/2.0f);
-  ZeroMemory(&vp,sizeof(vp)); vp.X=SCREEN_W/2; vp.Y=0; vp.Width=2; vp.Height=SCREEN_H; vp.MinZ=0; vp.MaxZ=1;
-  g_dev->SetViewport(&vp);
-  Rect(0,0,2,SCREEN_H,0xff05080b);
+  Rect(SCREEN_W/2-1,0,2,SCREEN_H,0xff05080b);
   g_dev->EndScene();
  }
  g_dev->Present(NULL,NULL,NULL,NULL);
