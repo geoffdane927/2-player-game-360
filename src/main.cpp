@@ -580,12 +580,14 @@ static void DrawAvatarModel(Player* viewer,Player* target,int targetIndex,float 
   if(SUCCEEDED(hr))hr=g_dev->SetDepthStencilSurface(g_avatarDepthSurface);
   if(SUCCEEDED(hr)) {
    g_dev->BeginTiling(0,1,&tile,&clearColor,1,0);
-   g_avatarRenderer[targetIndex]->GetMatrices(XAVATAR_RENDER_VIEW_FULL_BODY,&modelMatrix,&viewMatrix);
    {
     float towardViewer=atan2f(viewer->y-target->y,viewer->x-target->x);
     float facing=NormAngle(target->angle-towardViewer);
-    modelMatrix=XMMatrixRotationY(facing)*modelMatrix;
+    modelMatrix=XMMatrixRotationY(facing);
    }
+   viewMatrix=XMMatrixLookToRH(XMVectorSet(0.0f,1.0f,2.0f,0.0f),
+                               XMVectorSet(0.0f,0.0f,-1.0f,0.0f),
+                               XMVectorSet(0.0f,1.0f,0.0f,0.0f));
    projectionMatrix=XMMatrixPerspectiveFovRH(XM_PI/4.0f,1.0f,0.01f,20.0f);
    g_avatarRenderer[targetIndex]->Render(g_dev,modelMatrix,viewMatrix,projectionMatrix);
    g_dev->EndTiling(0,NULL,g_avatarTexture,NULL,1,0,NULL);
