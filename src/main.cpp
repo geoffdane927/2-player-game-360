@@ -164,6 +164,12 @@ static void FlushColorBatch(void) {
  g_dev->DrawPrimitiveUP(D3DPT_TRIANGLELIST,(UINT)(g_colorVertCount/3),g_colorVerts,sizeof(Vtx));
  g_colorVertCount=0;
 }
+static void AddColorTriangle(float x0,float y0,float x1,float y1,float x2,float y2,DWORD c) {
+ if(g_colorVertCount+3>COLOR_BATCH_CAPACITY)FlushColorBatch();
+ float r=((c>>16)&255)/255.0f,g=((c>>8)&255)/255.0f,b=(c&255)/255.0f,a=((c>>24)&255)/255.0f;
+ Vtx v0={x0,y0,0,1,r,g,b,a,0,0},v1={x1,y1,0,1,r,g,b,a,0,0},v2={x2,y2,0,1,r,g,b,a,0,0};
+ g_colorVerts[g_colorVertCount++]=v0;g_colorVerts[g_colorVertCount++]=v1;g_colorVerts[g_colorVertCount++]=v2;
+}
 static void Rect(float x,float y,float w,float h,DWORD c) {
  if(g_colorVertCount+6>COLOR_BATCH_CAPACITY)FlushColorBatch();
  float r=((c>>16)&255)/255.0f,g=((c>>8)&255)/255.0f,b=(c&255)/255.0f,a=((c>>24)&255)/255.0f;
@@ -215,6 +221,10 @@ static void InitGame(){int i;for(i=0;i<2;i++){ZeroMemory(&g_p[i],sizeof(Player))
 static void StartNewRun(){int i;for(i=0;i<2;i++){int mode=g_p[i].mode;ZeroMemory(&g_p[i],sizeof(Player));g_p[i].mode=mode;g_p[i].damageMult=1;g_p[i].moveMult=1;g_p[i].fireMult=1;g_p[i].maxHp=100;g_p[i].attackType=ELEMENT_FIRE;g_p[i].elementType=ELEMENT_FIRE;g_p[i].wildcardType=WILD_NONE;ResetPlayer(i);}ZeroMemory(g_projectiles,sizeof(g_projectiles));}
 static int Pressed(int n, WORD mask) {
  return (g_pad[n].state.Gamepad.wButtons & mask) && !(g_pad[n].oldButtons & mask);
+}
+static int PlayersSignedIn(void) {
+ return XUserGetSigninState(0)!=XUSER_SIGNIN_STATE_NOT_SIGNED_IN &&
+        XUserGetSigninState(1)!=XUSER_SIGNIN_STATE_NOT_SIGNED_IN;
 }
 static int PressA(int n) { return Pressed(n,XINPUT_GAMEPAD_A); }
 static int PressB(int n) { return Pressed(n,XINPUT_GAMEPAD_B); }
@@ -553,13 +563,40 @@ static void DrawRaycast(Player* p,int enemyIndex,float offset,float w,float h) {
   }}
  if(e->alive) {
   float dx=e->x-p->x,dy=e->y-p->y,d=sqrtf(dx*dx+dy*dy);
-  float a=NormAngle(atan2f(dy,dx)-p->angle);
-  float wall=RayDistance(p->x,p->y,atan2f(dy,dx),NULL);
-  if(d<wall && fabsf(a)<0.72f) {
-   float sx=offset+w*0.5f+(a/1.12f)*w;
+  float worldAngle=atan2f(dy,dx),screenAngle=NormAngle(worldAngle-p->angle);
+  float wall=RayDistance(p->x,p->y,worldAngle,NULL);
+  if(d<wall && fabsf(screenAngle)<0.72f && d>0.12f) {
+   float sx=offset+w*0.5f+(screenAngle/1.12f)*w;
    float size=(h*0.48f)/d;
-   if(size>h*0.65f)size=h*0.65f;
-   Rect(sx-size*0.22f,horizon-size*0.5f,size*0.44f,size,0xffd84b4b);
+   float facing=NormAngle(e->angle-worldAngle);
+   float profile=0.34f+0.66f*fabsf(cosf(facing));
+   if(size>h*0.78f)size=h*0.78f;
+   float bodyW=size*0.34f*profile,headW=size*0.19f*profile;
+   if(bodyW>w*0.18f)bodyW=w*0.18f;
+   if(headW>w*0.10f)headW=w*0.10f;
+   float top=horizon-size*0.50f,feet=horizon+size*0.50f;
+   float headY=top+size*0.05f,headH=size*0.19f;
+   float shoulderY=top+size*0.27f,hipY=top+size*0.68f;
+   float armW=bodyW*0.28f,legW=bodyW*0.30f;
+   float faceX=sx+sinf(facing)*bodyW*0.34f;
+   Rect(sx-bodyW*0.72f,feet-size*0.035f,bodyW*1.44f,size*0.055f,0x99000000);
+   Rect(sx-bodyW*0.48f,hipY,legW*0.78f,size*0.27f,0xff25384b);
+   Rect(sx+bodyW*0.04f,hipY,legW*0.78f,size*0.27f,0xff1b2d40);
+   Rect(sx-bodyW*0.53f,feet-size*0.075f,legW*1.10f,size*0.065f,0xff101820);
+   Rect(sx+bodyW*0.02f,feet-size*0.075f,legW*1.10f,size*0.065f,0xff101820);
+   Rect(sx-bodyW*0.92f,shoulderY+size*0.025f,armW,size*0.34f,0xff31516b);
+   Rect(sx+bodyW*0.64f,shoulderY+size*0.025f,armW,size*0.34f,0xff203d55);
+   Rect(sx-bodyW*0.43f,shoulderY,bodyW*0.86f,size*0.43f,0xff39718e);
+   Rect(sx-bodyW*0.31f,shoulderY+size*0.035f,bodyW*0.62f,size*0.34f,0xff5595ad);
+   Rect(sx-bodyW*0.47f,shoulderY,bodyW*0.20f,size*0.13f,0xff83b6c7);
+   Rect(sx+bodyW*0.27f,shoulderY,bodyW*0.20f,size*0.13f,0xff274b65);
+   Rect(sx-headW*0.50f,headY,headW,headH,0xffd6b18b);
+   Rect(faceX-headW*0.43f,headY+headH*0.38f,headW*0.86f,headH*0.25f,0xff172b3c);
+   Rect(faceX-headW*0.31f,headY+headH*0.42f,headW*0.62f,headH*0.10f,0xff75d9ed);
+   AddColorTriangle(faceX,headY+headH*0.48f,
+                    faceX+sinf(facing)*headW*0.72f,headY+headH*0.36f,
+                    faceX+sinf(facing)*headW*0.72f,headY+headH*0.60f,0xffffd36b);
+   Rect(sx-bodyW*0.58f,top+size*0.25f,bodyW*1.16f,size*0.035f,0xff9bc5d5);
   }
  }
  float crossX=offset+w*0.5f+NormAngle(AimAngle(p,GetTickCount())-p->angle)*w/1.12f;
@@ -615,7 +652,9 @@ static void DrawMainMenu() {
  DrawString("PLAY",210,329,5.0f,0xffffffff);
  DrawString("SELECT MAP",210,411,5.0f,0xffffffff);
  DrawString("MAP EDITOR",210,493,5.0f,0xffffffff);
- DrawString("P1 DPAD SELECT A CONFIRM",170,590,3.0f,0xffaab8c5);
+ DrawString(XUserGetSigninState(0)==XUSER_SIGNIN_STATE_NOT_SIGNED_IN?"P1 SIGN IN REQUIRED":"P1 SIGNED IN",170,558,2.6f,XUserGetSigninState(0)==XUSER_SIGNIN_STATE_NOT_SIGNED_IN?0xffffb36b:0xff55d68b);
+ DrawString(XUserGetSigninState(1)==XUSER_SIGNIN_STATE_NOT_SIGNED_IN?"P2 SIGN IN REQUIRED":"P2 SIGNED IN",610,558,2.6f,XUserGetSigninState(1)==XUSER_SIGNIN_STATE_NOT_SIGNED_IN?0xffffb36b:0xff55d68b);
+ DrawString("BOTH PLAYERS MUST SIGN IN TO PLAY",170,602,2.6f,0xffaab8c5);
 }
 static void DrawMapSelect() {
  int i;
@@ -654,7 +693,7 @@ static void UpdateGame() {
   if(Pressed(0,XINPUT_GAMEPAD_DPAD_UP))g_menuChoice=(g_menuChoice+2)%3;
   if(Pressed(0,XINPUT_GAMEPAD_DPAD_DOWN))g_menuChoice=(g_menuChoice+1)%3;
   if(PressA(0)) {
-   if(g_menuChoice==0) { g_state=STATE_WEAPON_SELECT; g_p[0].ready=g_p[1].ready=0; }
+   if(g_menuChoice==0) { if(PlayersSignedIn()){g_state=STATE_WEAPON_SELECT;g_p[0].ready=g_p[1].ready=0;} }
    else if(g_menuChoice==1) { g_state=STATE_MAP_SELECT; g_mapChoice=0; }
    else { ResetCustomMap(); g_editorX=1; g_editorY=1; g_state=STATE_MAP_EDITOR; }
   }
@@ -663,8 +702,8 @@ static void UpdateGame() {
   if(Pressed(0,XINPUT_GAMEPAD_DPAD_DOWN))g_mapChoice=(g_mapChoice+1)%5;
   if(PressB(0))g_state=STATE_MAIN_MENU;
   if(PressA(0)) {
-   if(g_mapChoice<3) { LoadMap(g_mapChoice); g_state=STATE_WEAPON_SELECT; g_p[0].ready=g_p[1].ready=0; }
-   else if(g_mapChoice==3) { LoadCustomMap(); g_state=STATE_WEAPON_SELECT; g_p[0].ready=g_p[1].ready=0; }
+   if(g_mapChoice<3) { if(PlayersSignedIn()){LoadMap(g_mapChoice);g_state=STATE_WEAPON_SELECT;g_p[0].ready=g_p[1].ready=0;} }
+   else if(g_mapChoice==3) { if(PlayersSignedIn()){LoadCustomMap();g_state=STATE_WEAPON_SELECT;g_p[0].ready=g_p[1].ready=0;} }
    else { LoadCustomMap(); g_editorX=1; g_editorY=1; g_state=STATE_MAP_EDITOR; }
   }
  } else if(g_state==STATE_MAP_EDITOR) {
