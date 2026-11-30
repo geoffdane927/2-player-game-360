@@ -18,18 +18,18 @@ Both players begin with a simple **Fireball** (Fire attack + Fire element, no wi
 
 ### Slot 1 — Attack type
 
-This determines the projectile's delivery style, speed, hitbox size, base damage, firing cadence, and lifetime.
+The attack slot determines the weapon's delivery pattern, projectile speed, hitbox, firing cadence, and travel lifetime. The eight attacks are deliberately different:
 
-| Attack element | Attack behavior |
+| Attack | Projectile identity and trade-off |
 |---|---|
-| **Fire** | Fireball — medium-speed, heavy projectile with a large hitbox |
-| **Water** | Water Stream — very fast, rapid-fire stream with a narrow hitbox |
-| **Earth** | Stone Bolt — slow, heavy projectile with high impact damage |
-| **Air** | Wind Slash — fast, thin projectile |
-| **Lightning** | Lightning Arc — extremely fast, precise projectile |
-| **Ice** | Ice Shard — balanced speed and hitbox |
-| **Nature** | Thorn Dart — quick, accurate projectile |
-| **Shadow** | Void Orb — slow, heavy projectile with a generous hitbox |
+| **Fire — Fireball** | A medium-speed, heavy fireball with a broad hitbox and small impact splash. |
+| **Water — Water Stream** | A rapid stream of small, fast droplets. Low damage per hit, but excellent sustained pressure at short range. |
+| **Earth — Earth Shotgun** | Fires five stone pellets in a spread. Powerful at close range; only some pellets connect at distance. |
+| **Air — Wind Disc** | A broad, fast crescent that can ricochet once from a wall. |
+| **Lightning — Lightning Laser** | A very fast, razor-thin bolt with a tiny hitbox and high single-hit damage, balanced by a slow firing cadence. |
+| **Ice — Ice Shard** | A precise, medium-speed shard with a moderate hitbox. |
+| **Nature — Thorn Burst** | Fires three narrow thorns in a tight fan, trading individual damage for coverage. |
+| **Shadow — Void Orb** | A slow, large orb with a generous hitbox and heavier impact. |
 
 ### Slot 2 — Element type
 
@@ -55,22 +55,41 @@ The slots combine rather than overwrite one another. Examples:
 
 ### Slot 3 — Wildcard
 
-Wildcards add a special modifier, and every active wildcard has a balancing drawback.
+There are twelve selectable wildcard modifiers (plus None). Each has a real behavior and a corresponding drawback.
 
-| Wildcard | Bonus | Reduction |
+| Wildcard | Bonus | Reduction / drawback |
 |---|---|---|
 | **None** | No modifier | No penalty |
-| **Overcharge** | 30% more damage | 25% slower projectiles |
-| **Split Shot** | Fires three projectiles | Each deals 45% less damage |
-| **Seeker** | Projectiles curve toward the opponent | 25% less damage |
-| **Heavy Core** | 50% larger hitbox and 20% more damage | 35% slower projectiles |
-| **Rapid Cast** | 40% faster firing | 25% less damage |
-| **Piercing** | Passes through one wall tile | 35% less damage |
-| **Fan Cast** | Fires a three-projectile spread | Each deals 40% less damage |
+| **Overcharge** | 20% more damage | 20% slower projectiles |
+| **Split Shot** | Fires three projectiles in a tight grouping | Each projectile deals 35% less damage |
+| **Heavy Core** | 30% larger hitbox | 25% slower and 10% less damage |
+| **Rapid Cast** | 30% faster firing | 20% less damage |
+| **Piercing** | Can pass through one wall tile | 30% less damage |
+| **Fan Cast** | Fires three projectiles in a wide spread | Each projectile deals 45% less damage |
+| **Ricochet** | Projectiles bounce once from a wall | 20% less damage and 15% slower |
+| **Twin Cast** | Fires a paired shot | 25% less damage and 20% longer cooldown |
+| **Volatile** | Adds a small impact blast | 25% less direct damage and 20% slower |
+| **Longshot** | 15% more damage and 20% more speed | 25% smaller hitbox |
+| **Compact** | 15% more speed and a smaller projectile | 20% less damage |
+| **Echo** | A weaker delayed copy follows the first shot | 30% less damage on the primary shot; the echo deals half of that reduced damage |
+
+The old **Seeker** wildcard has been removed. The **Ricochet** wildcard is a non-homing alternative that rewards aiming around corners.
 
 ### Projectile simulation
 
-Projectiles are simulated in world space rather than applying damage instantly when the trigger is pressed. They have velocity, travel time, lifetime, and a radius-based hitbox. They collide with map walls and players; a shot only damages an opponent if it physically reaches them. Projectile color comes from the selected element slot. Attack types also use different projectile speeds, sizes, damage, and firing intervals.
+Projectiles move through world space with velocity, travel time, lifetime, and radius-based collision. They collide with walls and players rather than dealing damage instantly. The selected element determines projectile color and its impact payload; the attack slot determines the projectile's shape and behavior. Both the top-down and raycast views draw distinct silhouettes for the different attack families.
+
+Elemental payloads:
+- **Fire:** bonus impact damage.
+- **Water:** briefly slows the opponent.
+- **Earth:** knocks the opponent back.
+- **Air:** applies a lighter push; Wind Discs also bounce once.
+- **Lightning:** adds a small damage bonus.
+- **Ice:** briefly freezes the opponent.
+- **Nature:** restores a small amount of the shooter's health.
+- **Shadow:** steals a portion of damage dealt as health.
+
+Some attack types have their own delivery mechanics: Fireballs add a small impact splash, Earth Shotguns fire five pellets, Lightning Lasers are exceptionally fast and narrow, Air Discs can bounce once, and Nature Thorn Bursts fire three projectiles. Wildcards can further alter projectile count, speed, size, wall behavior, or impact effects.
 
 The current magazine is five shots, with B to reload. Both players have 100 health. Crafting replaces the previous random three-card death-upgrade draft.
 
@@ -114,4 +133,4 @@ The project uses `xtl.h` for Xbox 360 declarations and polls controller user ind
 
 ## Current prototype scope
 
-The prototype includes two local human players, three premade maps plus one editable custom map, two camera modes, elemental crafting with eight attack types and eight element payloads, seven wildcard modifiers, physical projectile travel and collision, health/ammo/reload, split-screen, a main menu, map selection, and a tile-based map editor. It does not include bots, online multiplayer, sound, or persistent map-file export.
+The prototype includes two local human players, three premade maps plus one editable custom map, two camera modes, elemental crafting with eight distinct attack types and eight element payloads, twelve selectable wildcard modifiers, physical projectile travel and collision, health/ammo/reload, split-screen, a main menu, map selection, and a tile-based map editor. It does not include bots, online multiplayer, sound, or persistent map-file export.
