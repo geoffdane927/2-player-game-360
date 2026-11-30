@@ -746,8 +746,8 @@ static int LoadPcmWave(const char* path,BYTE** outData,DWORD* outBytes,WAVEFORMA
     (format==WAVE_FORMAT_IEEE_FLOAT&&fmt.wBitsPerSample!=32)){
   HeapFree(GetProcessHeap(),0,file);return 0;
  }
- DWORD inBytes=fmt.wBitsPerSample/8,frames=dataBytes/(inBytes*fmt.nChannels),outBytes=frames*fmt.nChannels*2;
- BYTE* audio=(BYTE*)HeapAlloc(GetProcessHeap(),0,outBytes);
+ DWORD inBytes=fmt.wBitsPerSample/8,frames=dataBytes/(inBytes*fmt.nChannels),convertedBytes=frames*fmt.nChannels*2;
+ BYTE* audio=(BYTE*)HeapAlloc(GetProcessHeap(),0,convertedBytes);
  if(!audio){HeapFree(GetProcessHeap(),0,file);return 0;}
  DWORD i;for(i=0;i<frames*fmt.nChannels;i++){
   const BYTE* s=file+dataPos+i*inBytes;short value=0;
@@ -762,7 +762,7 @@ static int LoadPcmWave(const char* path,BYTE** outData,DWORD* outBytes,WAVEFORMA
  ZeroMemory(outFmt,sizeof(*outFmt));outFmt->wFormatTag=WAVE_FORMAT_PCM;outFmt->nChannels=fmt.nChannels;
  outFmt->nSamplesPerSec=fmt.nSamplesPerSec;outFmt->wBitsPerSample=16;
  outFmt->nBlockAlign=fmt.nChannels*2;outFmt->nAvgBytesPerSec=outFmt->nSamplesPerSec*outFmt->nBlockAlign;
- *outData=audio;*outBytes=outBytes;return 1;
+ *outData=audio;*outBytes=convertedBytes;return 1;
 }
 static void InitAudio() {
  HRESULT hr=XAudio2Create(&g_audio,0,XAUDIO2_DEFAULT_PROCESSOR);
