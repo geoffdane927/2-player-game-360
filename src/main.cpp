@@ -541,7 +541,7 @@ static void UpdateAvatarRenderers(float dt) {
   if(!PlayersSignedIn())return;
   HRESULT hr=XAvatarInitialize(XAVATAR_COORDINATE_SYSTEM_RIGHT_HANDED,
                                XAVATAR_INITIALIZE_FLAGS_ENABLERENDERER,5,2,g_dev);
-  if(FAILED(hr)) { OutputDebugStringA("SplitFire360: XAvatarInitialize failed; using fallback avatar\n"); return; }
+  if(FAILED(hr)) { OutputDebugStringA("SplitFire360: XAvatarInitialize failed; system avatars unavailable\n"); return; }
   g_avatarSystemInitialized=1;
   OutputDebugStringA("SplitFire360: Xbox 360 avatar system initialized\n");
  }
