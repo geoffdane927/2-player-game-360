@@ -364,7 +364,7 @@ static void Shoot(int n,DWORD now) {
   if(p->homing)damage=(int)(damage*1.15f);
   Damage(enemy,damage,now);
   if(p->vampire)p->hp+=damage/5;
-  if(p->freeze)enemy->freeze=1;
+  if(p->freeze)enemy->freeze=90;
   if(p->knockback) { enemy->x+=cosf(target)*0.35f;enemy->y+=sinf(target)*0.35f; }
   if(p->scavenger)p->ammo=WeaponMag(p->weapon)+p->magBonus;
  }
@@ -373,7 +373,7 @@ static void Shoot(int n,DWORD now) {
   if(place<0.8f)place=0.8f;
   for(i=0;i<24;i++)if(!g_mines[i].active) {
    g_mines[i].x=p->x+cosf(aim)*place;g_mines[i].y=p->y+sinf(aim)*place;
-   g_mines[i].owner=n;g_mines[i].damage=p->mineLayer?10:20;g_mines[i].active=1;g_mines[i].born=now;break;
+   g_mines[i].owner=n;g_mines[i].damage=(int)(10.0f*p->damageMult);g_mines[i].active=1;g_mines[i].born=now;break;
   }
  }
  if(p->burst && hit && enemy->alive)Damage(enemy,10,now);
@@ -383,8 +383,6 @@ static void UpdatePlayer(int n,DWORD now,float dt) {
  Player* p=&g_p[n];
  XINPUT_GAMEPAD* pad=&g_pad[n].state.Gamepad;
  if(g_state==STATE_WEAPON_SELECT) {
-  if(Pressed(n,XINPUT_GAMEPAD_DPAD_LEFT) || Pressed(n,XINPUT_GAMEPAD_LEFT_SHOULDER))CycleWeapon(p,-1);
-  if(Pressed(n,XINPUT_GAMEPAD_DPAD_RIGHT) || Pressed(n,XINPUT_GAMEPAD_RIGHT_SHOULDER))CycleWeapon(p,1);
   if(PressY(n))p->mode=1-p->mode;
   if(PressA(n))p->ready=1;
   return;
@@ -399,7 +397,7 @@ static void UpdatePlayer(int n,DWORD now,float dt) {
   return;
  }
  if(PressY(n))p->mode=1-p->mode;
- if(p->freeze) { p->freeze=0; }
+ if(p->freeze>0)p->freeze--;
  if(p->regen && (DWORD)(now-p->lastRegen)>=1000) { if(p->hp<100)p->hp+=3; p->lastRegen=now; }
  if(PressB(n))StartReload(p,now);
  UpdateReload(p,now);
@@ -425,6 +423,24 @@ static void UpdatePlayer(int n,DWORD now,float dt) {
  if(!HitWall(p->x,ny+((ny>p->y)?0.20f:-0.20f)))p->y=ny;
  if(TriggerDown(n))Shoot(n,now);
 }
+static void UpdateMines(DWORD now) {
+ int i,n;
+ for(i=0;i<24;i++)if(g_mines[i].active) {
+  for(n=0;n<2;n++)if(n!=g_mines[i].owner && g_p[n].alive) {
+   float dx=g_p[n].x-g_mines[i].x,dy=g_p[n].y-g_mines[i].y;
+   if(sqrtf(dx*dx+dy*dy)<0.58f) {
+    int damage=g_mines[i].damage;
+    if(g_p[g_mines[i].owner].explosive)damage=(int)(damage*1.8f);
+    Damage(&g_p[n],damage,now);g_mines[i].active=0;break;
+   }
+  }
+  if(g_mines[i].active && (DWORD)(now-g_mines[i].born)>18000)g_mines[i].active=0;
+ }
+}
+static float AimAngle(Player* p,DWORD now) {
+ if(p->wobblyAim)return NormAngle(p->angle+sinf((float)now*0.012f+(float)(p-&g_p[0])*2.3f)*0.523599f);
+ return p->angle;
+}
 static void Draw2D(Player* p,int enemyIndex,float offset,float w,float h) {
  int x,y; float cell=((w<h-75.0f)?w:(h-75.0f))/MAP_H;
  float ox=offset+(w-MAP_W*cell)*0.5f,oy=38.0f;
@@ -432,6 +448,10 @@ static void Draw2D(Player* p,int enemyIndex,float offset,float w,float h) {
  for(y=0;y<MAP_H;y++)for(x=0;x<MAP_W;x++) {
   DWORD c=IsWall(x,y)?0xff596777:0xff202e39;
   Rect(ox+x*cell,oy+y*cell,cell-1,cell-1,c);
+ }
+ for(int m=0;m<24;m++)if(g_mines[m].active) {
+  Rect(ox+g_mines[m].x*cell-cell*0.22f,oy+g_mines[m].y*cell-cell*0.22f,cell*0.44f,cell*0.44f,0xffffa52f);
+  Rect(ox+g_mines[m].x*cell-cell*0.08f,oy+g_mines[m].y*cell-cell*0.08f,cell*0.16f,cell*0.16f,0xffffef8a);
  }
  Player* e=&g_p[enemyIndex];
  if(e->alive && CanSee(p,e)) {
@@ -441,7 +461,8 @@ static void Draw2D(Player* p,int enemyIndex,float offset,float w,float h) {
  // Aim line stops at the first wall or the opposing player.
  {
   Player* enemy=&g_p[enemyIndex];
-  float dx=cosf(p->angle),dy=sinf(p->angle);
+  float aim=AimAngle(p,GetTickCount());
+  float dx=cosf(aim),dy=sinf(aim);
   float wallDist=RayDistance(p->x,p->y,p->angle,NULL);
   float endDist=wallDist;
   float ex=enemy->x-p->x,ey=enemy->y-p->y;
@@ -472,6 +493,16 @@ static void DrawRaycast(Player* p,int enemyIndex,float offset,float w,float h) {
   Rect(offset+(float)col,top,4.2f,wallH,c);
  }
  Player* e=&g_p[enemyIndex];
+ for(int m=0;m<24;m++)if(g_mines[m].active) {
+  float dx=g_mines[m].x-p->x,dy=g_mines[m].y-p->y;
+  float d=sqrtf(dx*dx+dy*dy);
+  float a=NormAngle(atan2f(dy,dx)-p->angle);
+  if(d>0.15f && fabsf(a)<0.72f && d<RayDistance(p->x,p->y,atan2f(dy,dx),NULL)) {
+   float sx=offset+w*0.5f+(a/1.12f)*w;
+   float size=(h*0.20f)/d;if(size>h*0.18f)size=h*0.18f;
+   Rect(sx-size*0.5f,horizon-size*0.5f,size,size,0xffffa52f);
+  }
+ }
  if(e->alive) {
   float dx=e->x-p->x,dy=e->y-p->y;
   float d=sqrtf(dx*dx+dy*dy);
@@ -485,8 +516,9 @@ static void DrawRaycast(Player* p,int enemyIndex,float offset,float w,float h) {
   }
  }
  // Crosshair
- Rect(offset+w*0.5f-9,horizon-1,18,2,0xffffffff);
- Rect(offset+w*0.5f-1,horizon-9,2,18,0xffffffff);
+ float crossX=offset+w*0.5f+(AimAngle(p,GetTickCount())-p->angle)*w/1.12f;
+ Rect(crossX-9,horizon-1,18,2,0xffffffff);
+ Rect(crossX-1,horizon-9,2,18,0xffffffff);
  // Weapon silhouette
  Rect(offset+w*0.5f-28,h-66,56,44,0xff111820);
  Rect(offset+w*0.5f-8,h-84,16,24,0xff202b36);
@@ -515,11 +547,24 @@ static void DrawString(const char* text,float x,float y,float scale,DWORD color)
  }
 }
 
+static void DrawDraftPanel(Player* p,float offset,float w) {
+ int i;
+ DWORD accent=(p==&g_p[0])?0xff38bde8:0xffef9a45;
+ Rect(offset+18,92,w-36,520,0xee101923);
+ DrawString("CHOOSE AN UPGRADE",offset+36,108,3.0f,0xffffffff);
+ for(i=0;i<3;i++) {
+  int id=p->cardOptions[i]; float y=170+i*135;
+  Rect(offset+30,y,w-60,112,i==p->cardChoice?accent:0xff344452);
+  DrawString(g_cardNames[id],offset+48,y+14,3.0f,0xffffffff);
+  DrawString(g_cardDesc[id],offset+48,y+58,1.65f,0xffe1e9ef);
+ }
+ DrawString("DPAD LEFT RIGHT SELECT A PICK",offset+34,590,2.0f,0xffe1e9ef);
+}
 static void DrawHealth(Player* p,float offset,float w) {
  Rect(offset+14,12,w-28,10,0xff343c45);
  Rect(offset+14,12,(w-28)*(p->hp/100.0f),10,p->hp>35?0xff38c878:0xffe34c4c);
  Rect(offset+14,27,(w-28)*(p->ammo/(float)WeaponMag(p->weapon)),5,0xffe5c15c);
- DrawString(p->weapon==WEAPON_SHOTGUN?"SHOTGUN":(p->weapon==WEAPON_SNIPER?"SNIPER":"ASSAULT RIFLE"),offset+14,42,2.0f,0xffffffff);
+ DrawString("PISTOL",offset+14,42,2.0f,0xffffffff);
  {
   char ammoText[12];
   sprintf(ammoText,"%d",p->ammo);
@@ -558,7 +603,8 @@ static void DrawPlayerView(int n,float x,float w) {
  if(p->mode==0)DrawRaycast(p,1-n,x,w,(float)SCREEN_H);
  else Draw2D(p,1-n,x,w,(float)SCREEN_H);
  DrawHealth(p,x,w);
- if(!p->alive)Rect(x+w*0.25f,SCREEN_H*0.43f,w*0.5f,40,0xff9d2424);
+ if(!p->alive && p->draftPending)DrawDraftPanel(p,x,w);
+ else if(!p->alive)Rect(x+w*0.25f,SCREEN_H*0.43f,w*0.5f,40,0xff9d2424);
 }
 static void DrawMainMenu() {
  int i;
@@ -636,7 +682,7 @@ static void UpdateGame() {
   if(g_p[0].ready && g_p[1].ready) { g_state=STATE_MATCH; ResetPlayer(0); ResetPlayer(1); }
  } else if(g_state==STATE_MATCH) {
   if(Pressed(0,XINPUT_GAMEPAD_BACK)) { g_state=STATE_MAIN_MENU; g_p[0].ready=g_p[1].ready=0; }
-  else { UpdatePlayer(0,now,dt); UpdatePlayer(1,now,dt); }
+  else { UpdatePlayer(0,now,dt); UpdatePlayer(1,now,dt); UpdateMines(now); }
  }
 }
 static void Render() {
