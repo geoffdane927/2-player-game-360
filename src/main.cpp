@@ -609,6 +609,7 @@ static void DrawAvatarModel(Player* viewer,Player* target,int targetIndex,float 
   g_dev->SetRenderState(D3DRS_DESTBLEND,D3DBLEND_INVSRCALPHA);
   g_dev->SetSamplerState(0,D3DSAMP_ADDRESSU,D3DTADDRESS_CLAMP);
   g_dev->SetSamplerState(0,D3DSAMP_ADDRESSV,D3DTADDRESS_CLAMP);
+  g_batchTexture=g_avatarTexture;
   AddTexturedQuad(screenX-spriteW*0.5f,centerY-spriteH*0.5f,
                   screenX+spriteW*0.5f,centerY+spriteH*0.5f,
                   0,0,1,1,0xffffffff);
