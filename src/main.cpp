@@ -66,9 +66,7 @@ struct Player {
 struct Pad {
  XINPUT_STATE state;
  WORD oldButtons;
- BYTE oldAnalog[8];
 };
-static HANDLE g_padHandle[2]={NULL,NULL};
 static Player g_p[2];
 static Pad g_pad[2];
 static DWORD g_lastTick=0;
@@ -83,7 +81,9 @@ static void Rect(float x,float y,float w,float h,DWORD c) {
  g_dev->SetTexture(0,NULL);
  g_dev->SetVertexShader(NULL);
  g_dev->SetPixelShader(NULL);
- g_dev->SetFVF(D3DFVF_XYZRHW|D3DFVF_DIFFUSE);
+ // Xbox 360's D3D9-derived headers omit some desktop FVF aliases.
+ // XYZRHW = 0x004, DIFFUSE = 0x040.
+ g_dev->SetFVF(0x004 | 0x040);
  g_dev->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP,2,v,sizeof(Vtx));
 }
 static DWORD Shade(DWORD c,float k) {
@@ -145,41 +145,19 @@ static void InitGame() {
 static int Pressed(int n, WORD mask) {
  return (g_pad[n].state.Gamepad.wButtons & mask) && !(g_pad[n].oldButtons & mask);
 }
-static int AnalogPressed(int n,int button) {
- return g_pad[n].state.Gamepad.bAnalogButtons[button]>0x7f && g_pad[n].oldAnalog[button]<=0x7f;
-}
-static int PressA(int n) { return AnalogPressed(n,0); }
-static int PressB(int n) { return AnalogPressed(n,1); }
-static int PressX(int n) { return AnalogPressed(n,2); }
-static int PressY(int n) { return AnalogPressed(n,3); }
-static int TriggerDown(int n) { return g_pad[n].state.Gamepad.bAnalogButtons[7]>35; }
-static void InitPads() {
- DWORD connected;
- int i;
- XInitDevices(0,NULL);
- connected=XGetDevices(XDEVICE_TYPE_GAMEPAD);
- for(i=0;i<2;i++) {
-  if(connected & (1<<i))
-   g_padHandle[i]=XInputOpen(XDEVICE_TYPE_GAMEPAD,i,XDEVICE_NO_SLOT,NULL);
- }
-}
+static int PressA(int n) { return Pressed(n,XINPUT_GAMEPAD_A); }
+static int PressB(int n) { return Pressed(n,XINPUT_GAMEPAD_B); }
+static int PressX(int n) { return Pressed(n,XINPUT_GAMEPAD_X); }
+static int PressY(int n) { return Pressed(n,XINPUT_GAMEPAD_Y); }
+static int TriggerDown(int n) { return g_pad[n].state.Gamepad.bRightTrigger>35; }
 static void ReadPads() {
- DWORD inserted=0,removed=0;
  int i;
- XGetDeviceChanges(XDEVICE_TYPE_GAMEPAD,&inserted,&removed);
  for(i=0;i<2;i++) {
-  if(removed & (1<<i)) {
-   if(g_padHandle[i])XInputClose(g_padHandle[i]);
-   g_padHandle[i]=NULL;
-  }
-  if(inserted & (1<<i)) {
-   if(g_padHandle[i])CloseHandle(g_padHandle[i]);
-   g_padHandle[i]=XInputOpen(XDEVICE_TYPE_GAMEPAD,i,XDEVICE_NO_SLOT,NULL);
-  }
   g_pad[i].oldButtons=g_pad[i].state.Gamepad.wButtons;
-  memcpy(g_pad[i].oldAnalog,g_pad[i].state.Gamepad.bAnalogButtons,8);
   ZeroMemory(&g_pad[i].state,sizeof(XINPUT_STATE));
-  if(g_padHandle[i])XInputGetState(g_padHandle[i],&g_pad[i].state);
+  // Xbox 360 XDK exposes the controller by user index, not an XDEVICE handle.
+  // A disconnected controller simply returns a nonzero status and stays neutral.
+  XInputGetState((DWORD)i,&g_pad[i].state);
  }
 }
 static void CycleWeapon(Player* p,int dir) {
@@ -524,12 +502,11 @@ static HRESULT InitD3D() {
  if(SUCCEEDED(hr)) {
   g_dev->SetRenderState(D3DRS_CULLMODE,D3DCULL_NONE);
   g_dev->SetRenderState(D3DRS_ZENABLE,FALSE);
-  g_dev->SetRenderState(D3DRS_LIGHTING,FALSE);
+  // No fixed-function lighting state is needed for our unlit 2D primitives.
  }
  return hr;
 }
 void __cdecl main() {
- InitPads();
  if(FAILED(InitD3D()))return;
  InitGame();
  while(1) { UpdateGame(); Render(); }
