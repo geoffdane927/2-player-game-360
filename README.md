@@ -2,6 +2,23 @@
 
 A native Xbox 360 two-player split-screen arena shooter. It uses only XDK/Direct3D 9 primitives; there are no external art or audio assets.
 
+## Menus and maps
+
+The game now opens on a main menu. Player 1 navigates with D-pad Up/Down and confirms with A:
+
+- **Play** — go to the two-player weapon/view selection screen.
+- **Select Map** — choose Arena One, Crossroads, Pillars, or the saved Custom Map.
+- **Map Editor** — open the custom map editor.
+
+The map editor is controlled by Player 1:
+
+- D-pad — move the cursor around the 16×16 grid.
+- A — paint a wall.
+- X — erase a wall.
+- B — save the custom map and return to map selection.
+
+The outer border is protected so players cannot accidentally erase the arena boundary. The custom map is kept separately from the three premade maps, so selecting a premade map does not overwrite your edit.
+
 ## Game
 
 Each player has an independent view mode:
@@ -31,12 +48,12 @@ Use two Xbox 360 controllers.
 | Strafe | Left stick left/right |
 | Aim in any direction | Right stick |
 | Fire | Right trigger |
-| Reload | B |
+| Reload | B (during a match) |
 | Previous / next weapon | D-pad left/right |
 | Switch Raycast / 2D view | Y |
 | Ready at weapon select | A |
 
-The menu lets each player select their weapon and view independently. Both players must press A to begin.
+The weapon-selection screen lets each player select their weapon and view independently. Both players must press A to begin. During a match, Player 1 can press Back to return to the main menu.
 
 ## Build and deploy
 
@@ -59,9 +76,9 @@ The solution cannot supply Microsoft's compiler, libraries, or Visual Studio pla
 
 - `SplitFire360.sln` — Visual Studio 2010 solution.
 - `SplitFire360.vcxproj` — Xbox 360 XDK application project, with deploy configuration.
-- `src/main.cpp` — game, raycaster, top-down renderer, collision, combat and XInput.
+- `src/main.cpp` — game, native XDK controller input, menus, map editor, raycaster, top-down renderer, collision and combat.
 - `build_and_deploy.cmd` — 32-bit legacy MSBuild launcher.
 
 ## Current prototype scope
 
-This is a self-contained first playable build: two local human players, one arena, three weapons, health/ammo/reload, respawn, split-screen and two camera modes. It does not include bots, online multiplayer, sound, or a map editor.
+This is a self-contained prototype: two local human players, three premade maps plus one editable custom map, three weapons, health/ammo/reload, respawn, split-screen, two camera modes, main menu, map selection and a tile-based map editor. It does not include bots, online multiplayer, sound, or persistent map-file export outside the running title.
