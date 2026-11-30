@@ -48,7 +48,7 @@
     </Link>
     <Deploy>
       <DeploymentType>CopyToHardDrive</DeploymentType>
-      <DeploymentFiles>$(RemoteRoot)=$(ImagePath);$(RemoteRoot)\\music.wav=$(ProjectDir)music.wav;$(RemoteRoot)\\spellcast.wav=$(ProjectDir)spellcast.wav</DeploymentFiles>
+      <DeploymentFiles>$(RemoteRoot)=$(ImagePath);$(RemoteRoot)\music.wav=$(ProjectDir)music.wav;$(RemoteRoot)\spellcast.wav=$(ProjectDir)spellcast.wav</DeploymentFiles>
     </Deploy>
     <PostBuildEvent Condition="'$(Configuration)'=='Release'">
       <Command>"$(XEDK)\bin\win32\xbreboot.exe" $(RemotePath)</Command>
