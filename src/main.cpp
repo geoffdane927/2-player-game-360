@@ -169,7 +169,7 @@ static void ReadPads() {
  XGetDeviceChanges(XDEVICE_TYPE_GAMEPAD,&inserted,&removed);
  for(i=0;i<2;i++) {
   if(removed & (1<<i)) {
-   if(g_padHandle[i])CloseHandle(g_padHandle[i]);
+   if(g_padHandle[i])XInputClose(g_padHandle[i]);
    g_padHandle[i]=NULL;
   }
   if(inserted & (1<<i)) {
