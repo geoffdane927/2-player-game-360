@@ -575,68 +575,37 @@ static void DrawAvatarModel(Player* viewer,Player* target,int targetIndex,float 
  float relative=NormAngle(angle-viewer->angle);
  if(distance<0.18f||fabsf(relative)>=0.72f)return;
  if(distance>=RayDistance(viewer->x,viewer->y,angle,NULL))return;
- if(!g_avatarRenderer[targetIndex]||!g_avatarRenderSurface||!g_avatarDepthSurface||!g_avatarTexture)return;
- {
-  IDirect3DSurface9* oldTarget=NULL;
-  IDirect3DSurface9* oldDepth=NULL;
-  D3DRECT tile={0,0,AVATAR_TARGET_WIDTH,AVATAR_TARGET_HEIGHT};
-  D3DVECTOR4 clearColor={0.015f,0.02f,0.03f,0.0f};
-  XMMATRIX modelMatrix,viewMatrix,projectionMatrix;
-  HRESULT hr;
-  g_dev->GetRenderTarget(0,&oldTarget);
-  g_dev->GetDepthStencilSurface(&oldDepth);
-  hr=g_dev->SetRenderTarget(0,g_avatarRenderSurface);
-  if(SUCCEEDED(hr))hr=g_dev->SetDepthStencilSurface(g_avatarDepthSurface);
-  if(SUCCEEDED(hr)) {
-   D3DVIEWPORT9 avatarViewport;
-   avatarViewport.X=0; avatarViewport.Y=0;
-   avatarViewport.Width=AVATAR_TARGET_WIDTH; avatarViewport.Height=AVATAR_TARGET_HEIGHT;
-   avatarViewport.MinZ=0.0f; avatarViewport.MaxZ=1.0f;
-   g_dev->SetViewport(&avatarViewport);
-   g_dev->SetRenderState(D3DRS_SCISSORTESTENABLE,FALSE);
-   g_dev->BeginTiling(0,1,&tile,&clearColor,1,0);
-   {
-    float towardViewer=atan2f(viewer->y-target->y,viewer->x-target->x);
-    float facing=NormAngle(target->angle-towardViewer);
-    modelMatrix=XMMatrixRotationY(facing);
-   }
-   viewMatrix=XMMatrixLookToRH(XMVectorSet(0.0f,1.0f,2.0f,0.0f),
-                               XMVectorSet(0.0f,0.0f,-1.0f,0.0f),
-                               XMVectorSet(0.0f,1.0f,0.0f,0.0f));
-   projectionMatrix=XMMatrixPerspectiveFovRH(XM_PI/4.0f,(float)AVATAR_TARGET_WIDTH/(float)AVATAR_TARGET_HEIGHT,0.01f,20.0f);
-   if(g_avatarRenderer[targetIndex]->GetStatus()==S_OK) {
-    g_avatarRenderer[targetIndex]->Render(g_dev,modelMatrix,viewMatrix,projectionMatrix);
-   } else {
-    OutputDebugStringA("SplitFire360: avatar renderer is still loading\n");
-   }
-   g_dev->EndTiling(0,NULL,g_avatarTexture,NULL,1,0,NULL);
-  }
-  if(oldTarget)g_dev->SetRenderTarget(0,oldTarget);
-  if(oldDepth)g_dev->SetDepthStencilSurface(oldDepth);
-  if(oldTarget)oldTarget->Release();
-  if(oldDepth)oldDepth->Release();
-  Bind2DRenderer();
-  if(FAILED(hr))return;
- }
- FlushColorBatch();
- {
-  float screenX=offset+w*0.5f+(relative/1.12f)*w;
-  float spriteH=(h*0.72f*1.82f)/distance;
-  float spriteW=spriteH*0.56f;
-  float centerY=horizon-(h*0.72f*0.91f)/distance;
-  if(spriteH>h*1.8f){spriteH=h*1.8f;spriteW=spriteH*0.56f;}
-  g_dev->SetRenderState(D3DRS_ALPHABLENDENABLE,TRUE);
-  g_dev->SetRenderState(D3DRS_SRCBLEND,D3DBLEND_SRCALPHA);
-  g_dev->SetRenderState(D3DRS_DESTBLEND,D3DBLEND_INVSRCALPHA);
-  g_dev->SetSamplerState(0,D3DSAMP_ADDRESSU,D3DTADDRESS_CLAMP);
-  g_dev->SetSamplerState(0,D3DSAMP_ADDRESSV,D3DTADDRESS_CLAMP);
-  g_batchTexture=g_avatarTexture;
-  AddTexturedQuad(screenX-spriteW*0.5f,centerY-spriteH*0.5f,
-                  screenX+spriteW*0.5f,centerY+spriteH*0.5f,
-                  0,0,1,1,0xffffffff);
-  FlushTextureBatch(g_avatarTexture);
-  g_dev->SetRenderState(D3DRS_ALPHABLENDENABLE,FALSE);
- }
+
+ // Safe software billboard while the native Avatar Renderer tiling/resolve
+ // path is being integrated. Do not call BeginTiling/EndTiling from the
+ // middle of the game's backbuffer render: that path requires the XDK
+ // sample's full-frame resolve texture and custom Swap presentation.
+ float screenX=offset+w*0.5f+(relative/1.12f)*w;
+ float spriteH=(h*0.72f*1.35f)/distance;
+ float spriteW=spriteH*0.48f;
+ float top=horizon-spriteH*0.52f;
+ float bottom=horizon+spriteH*0.48f;
+ if(spriteH>h*0.9f){spriteH=h*0.9f;top=horizon-spriteH*0.52f;bottom=horizon+spriteH*0.48f;spriteW=spriteH*0.48f;}
+ if(spriteW<5.0f||bottom<0.0f||top>h)return;
+
+ DWORD body=targetIndex==0?0xff4e9fca:0xffd58a45;
+ DWORD shade=targetIndex==0?0xff286080:0xff8c542b;
+ DWORD trim=0xffe7edf2;
+ float head=spriteW*0.34f;
+ // Legs and boots.
+ Rect(screenX-spriteW*0.34f,bottom-spriteH*0.30f,spriteW*0.25f,spriteH*0.27f,shade);
+ Rect(screenX+spriteW*0.09f,bottom-spriteH*0.30f,spriteW*0.25f,spriteH*0.27f,shade);
+ Rect(screenX-spriteW*0.39f,bottom-spriteH*0.07f,spriteW*0.32f,spriteH*0.07f,0xff18232d);
+ Rect(screenX+spriteW*0.07f,bottom-spriteH*0.07f,spriteW*0.32f,spriteH*0.07f,0xff18232d);
+ // Torso and arms.
+ Rect(screenX-spriteW*0.30f,horizon-spriteH*0.18f,spriteW*0.60f,spriteH*0.43f,body);
+ Rect(screenX-spriteW*0.49f,horizon-spriteH*0.16f,spriteW*0.20f,spriteH*0.39f,shade);
+ Rect(screenX+spriteW*0.29f,horizon-spriteH*0.16f,spriteW*0.20f,spriteH*0.39f,shade);
+ // Head, neck, and a small directional faceplate.
+ Rect(screenX-head*0.5f,horizon-spriteH*0.48f,head,head,0xffc99f7b);
+ Rect(screenX-head*0.58f,horizon-spriteH*0.50f,head*1.16f,head*0.27f,shade);
+ Rect(screenX-head*0.30f,horizon-spriteH*0.34f,head*0.60f,head*0.13f,trim);
+ Rect(screenX-spriteW*0.10f,horizon-spriteH*0.22f,spriteW*0.20f,spriteH*0.06f,trim);
 }
 static void DrawRaycast(Player* p,int enemyIndex,float offset,float w,float h) {
  int col;
@@ -910,15 +879,8 @@ static HRESULT InitD3D() {
  pp.PresentationInterval=D3DPRESENT_INTERVAL_ONE;
  HRESULT hr=g_d3d->CreateDevice(0,D3DDEVTYPE_HAL,NULL,D3DCREATE_HARDWARE_VERTEXPROCESSING,&pp,&g_dev);
  if(SUCCEEDED(hr)) {
-  D3DSURFACE_PARAMETERS avatarParams={0};
-  HRESULT avatarHr=g_dev->CreateRenderTarget(AVATAR_TARGET_WIDTH,AVATAR_TARGET_HEIGHT,D3DFMT_A8R8G8B8,D3DMULTISAMPLE_NONE,0,0,&g_avatarRenderSurface,&avatarParams);
-  if(SUCCEEDED(avatarHr)) {
-   avatarParams.Base=g_avatarRenderSurface->Size/GPU_EDRAM_TILE_SIZE;
-   avatarParams.HierarchicalZBase=0;
-   avatarHr=g_dev->CreateDepthStencilSurface(AVATAR_TARGET_WIDTH,AVATAR_TARGET_HEIGHT,D3DFMT_D24S8,D3DMULTISAMPLE_NONE,0,0,&g_avatarDepthSurface,&avatarParams);
-  }
-  if(SUCCEEDED(avatarHr))avatarHr=g_dev->CreateTexture(AVATAR_TARGET_WIDTH,AVATAR_TARGET_HEIGHT,1,0,D3DFMT_LE_A8R8G8B8,0,&g_avatarTexture,NULL);
-  if(FAILED(avatarHr))OutputDebugStringA("SplitFire360: avatar render target creation failed; using fallback avatar\n");
+  // Native Avatar Renderer resources are deliberately not bound to the game's
+  // backbuffer until its official tiled resolve/presentation path is integrated.
   hr=Init2DRenderer();
   if(FAILED(hr)) OutputDebugStringA("SplitFire360: renderer initialization failed\n");
   else { HRESULT textureHr=InitTextures(); if(FAILED(textureHr))OutputDebugStringA("SplitFire360: one or more textures unavailable; raycast fallback enabled\\n"); }
