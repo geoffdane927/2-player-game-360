@@ -526,6 +526,62 @@ static void DrawTexturedWalls(Player* p,float offset,float w,float h,float horiz
  }
  FlushTextureBatch(g_wallTexture);
 }
+struct AvatarVertex3D { float x,y,z; };
+static int ProjectAvatarVertex(Player* viewer,Player* target,float offset,float w,float h,float horizon,
+                               float lx,float ly,float z,float* sx,float* sy,float* depth) {
+ float ca=cosf(target->angle),sa=sinf(target->angle);
+ float wx=target->x+ca*ly-sa*lx;
+ float wy=target->y+sa*ly+ca*lx;
+ float dx=wx-viewer->x,dy=wy-viewer->y;
+ float forward=dx*cosf(viewer->angle)+dy*sinf(viewer->angle);
+ float side=-dx*sinf(viewer->angle)+dy*cosf(viewer->angle);
+ if(forward<=0.12f)return 0;
+ *depth=forward;
+ *sx=offset+w*0.5f+(side/forward)*(w/1.12f);
+ *sy=horizon-(z-0.50f)*(h*0.72f)/forward;
+ return 1;
+}
+static void DrawAvatarBox(Player* viewer,Player* target,float offset,float w,float h,float horizon,
+                          float cx,float cy,float width,float depth,float z0,float z1,DWORD base) {
+ AvatarVertex3D v[8];
+ float px[8],py[8],pd[8];
+ int i;
+ for(i=0;i<8;i++) {
+  float lx=cx+((i&1)?0.5f:-0.5f)*width;
+  float ly=cy+((i&2)?0.5f:-0.5f)*depth;
+  float z=(i&4)?z1:z0;
+  v[i].x=lx;v[i].y=ly;v[i].z=z;
+  if(!ProjectAvatarVertex(viewer,target,offset,w,h,horizon,lx,ly,z,&px[i],&py[i],&pd[i]))return;
+ }
+ static const int faces[5][4]={{0,1,5,4},{2,3,7,6},{0,2,6,4},{1,3,7,5},{4,5,7,6}};
+ DWORD colors[5]={Shade(base,0.62f),Shade(base,1.08f),Shade(base,0.48f),Shade(base,0.78f),Shade(base,1.25f)};
+ int order[5]={0,1,2,3,4},f,j;
+ float fd[5];
+ for(f=0;f<5;f++)fd[f]=(pd[faces[f][0]]+pd[faces[f][1]]+pd[faces[f][2]]+pd[faces[f][3]])*0.25f;
+ for(i=0;i<5;i++)for(j=i+1;j<5;j++)if(fd[order[i]]<fd[order[j]]){int t=order[i];order[i]=order[j];order[j]=t;}
+ for(i=0;i<5;i++) {
+  int* q=(int*)faces[order[i]];
+  DWORD color=colors[order[i]];
+  AddColorTriangle(px[q[0]],py[q[0]],px[q[1]],py[q[1]],px[q[2]],py[q[2]],color);
+  AddColorTriangle(px[q[0]],py[q[0]],px[q[2]],py[q[2]],px[q[3]],py[q[3]],color);
+ }
+}
+static void DrawAvatarModel(Player* viewer,Player* target,float offset,float w,float h,float horizon) {
+ float dx=target->x-viewer->x,dy=target->y-viewer->y;
+ float distance=sqrtf(dx*dx+dy*dy),angle=atan2f(dy,dx);
+ float relative=NormAngle(angle-viewer->angle);
+ if(distance<0.18f||fabsf(relative)>=0.72f)return;
+ if(distance>=RayDistance(viewer->x,viewer->y,angle,NULL))return;
+ // A compact low-poly humanoid made from perspective-projected 3D cuboids.
+ // Local +Y is the avatar's facing direction, so every part turns with it.
+ DrawAvatarBox(viewer,target,offset,w,h,horizon,-0.13f,0.0f,0.17f,0.23f,0.02f,0.76f,0xff35516a);
+ DrawAvatarBox(viewer,target,offset,w,h,horizon, 0.13f,0.0f,0.17f,0.23f,0.02f,0.76f,0xff263d54);
+ DrawAvatarBox(viewer,target,offset,w,h,horizon,0.0f,0.0f,0.48f,0.27f,0.68f,1.43f,0xff4385a0);
+ DrawAvatarBox(viewer,target,offset,w,h,horizon,-0.34f,0.0f,0.15f,0.20f,0.73f,1.36f,0xff315c78);
+ DrawAvatarBox(viewer,target,offset,w,h,horizon, 0.34f,0.0f,0.15f,0.20f,0.73f,1.36f,0xff284b65);
+ DrawAvatarBox(viewer,target,offset,w,h,horizon,0.0f,0.0f,0.31f,0.30f,1.43f,1.80f,0xffd6b18b);
+ DrawAvatarBox(viewer,target,offset,w,h,horizon,0.0f,0.158f,0.22f,0.035f,1.55f,1.67f,0xff58cce4);
+}
 static void DrawRaycast(Player* p,int enemyIndex,float offset,float w,float h) {
  int col;
  float horizon=h*0.49f;
@@ -561,44 +617,7 @@ static void DrawRaycast(Player* p,int enemyIndex,float offset,float w,float h) {
    else if(q->attack==ELEMENT_ICE){Rect(sx-size*.35f,horizon-size,size*.7f,size*2,c);Rect(sx-size*.7f,horizon-size*.35f,size*1.4f,size*.7f,c);}
    else if(q->attack==ELEMENT_SHADOW){Rect(sx-size*.6f,horizon-size*.6f,size*1.2f,size*1.2f,0xff24152f);Rect(sx-size*.3f,horizon-size*.3f,size*.6f,size*.6f,c);}
   }}
- if(e->alive) {
-  float dx=e->x-p->x,dy=e->y-p->y,d=sqrtf(dx*dx+dy*dy);
-  float worldAngle=atan2f(dy,dx),screenAngle=NormAngle(worldAngle-p->angle);
-  float wall=RayDistance(p->x,p->y,worldAngle,NULL);
-  if(d<wall && fabsf(screenAngle)<0.72f && d>0.12f) {
-   float sx=offset+w*0.5f+(screenAngle/1.12f)*w;
-   float size=(h*0.48f)/d;
-   float facing=NormAngle(e->angle-worldAngle);
-   float profile=0.34f+0.66f*fabsf(cosf(facing));
-   if(size>h*0.78f)size=h*0.78f;
-   float bodyW=size*0.34f*profile,headW=size*0.19f*profile;
-   if(bodyW>w*0.18f)bodyW=w*0.18f;
-   if(headW>w*0.10f)headW=w*0.10f;
-   float top=horizon-size*0.50f,feet=horizon+size*0.50f;
-   float headY=top+size*0.05f,headH=size*0.19f;
-   float shoulderY=top+size*0.27f,hipY=top+size*0.68f;
-   float armW=bodyW*0.28f,legW=bodyW*0.30f;
-   float faceX=sx+sinf(facing)*bodyW*0.34f;
-   Rect(sx-bodyW*0.72f,feet-size*0.035f,bodyW*1.44f,size*0.055f,0x99000000);
-   Rect(sx-bodyW*0.48f,hipY,legW*0.78f,size*0.27f,0xff25384b);
-   Rect(sx+bodyW*0.04f,hipY,legW*0.78f,size*0.27f,0xff1b2d40);
-   Rect(sx-bodyW*0.53f,feet-size*0.075f,legW*1.10f,size*0.065f,0xff101820);
-   Rect(sx+bodyW*0.02f,feet-size*0.075f,legW*1.10f,size*0.065f,0xff101820);
-   Rect(sx-bodyW*0.92f,shoulderY+size*0.025f,armW,size*0.34f,0xff31516b);
-   Rect(sx+bodyW*0.64f,shoulderY+size*0.025f,armW,size*0.34f,0xff203d55);
-   Rect(sx-bodyW*0.43f,shoulderY,bodyW*0.86f,size*0.43f,0xff39718e);
-   Rect(sx-bodyW*0.31f,shoulderY+size*0.035f,bodyW*0.62f,size*0.34f,0xff5595ad);
-   Rect(sx-bodyW*0.47f,shoulderY,bodyW*0.20f,size*0.13f,0xff83b6c7);
-   Rect(sx+bodyW*0.27f,shoulderY,bodyW*0.20f,size*0.13f,0xff274b65);
-   Rect(sx-headW*0.50f,headY,headW,headH,0xffd6b18b);
-   Rect(faceX-headW*0.43f,headY+headH*0.38f,headW*0.86f,headH*0.25f,0xff172b3c);
-   Rect(faceX-headW*0.31f,headY+headH*0.42f,headW*0.62f,headH*0.10f,0xff75d9ed);
-   AddColorTriangle(faceX,headY+headH*0.48f,
-                    faceX+sinf(facing)*headW*0.72f,headY+headH*0.36f,
-                    faceX+sinf(facing)*headW*0.72f,headY+headH*0.60f,0xffffd36b);
-   Rect(sx-bodyW*0.58f,top+size*0.25f,bodyW*1.16f,size*0.035f,0xff9bc5d5);
-  }
- }
+ DrawAvatarModel(p,e,offset,w,h,horizon);
  float crossX=offset+w*0.5f+NormAngle(AimAngle(p,GetTickCount())-p->angle)*w/1.12f;
  Rect(crossX-9,horizon-1,18,2,0xffffffff);
  Rect(crossX-1,horizon-9,2,18,0xffffffff);
