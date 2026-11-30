@@ -17,7 +17,7 @@ The map editor is controlled by Player 1:
 - X — erase a wall.
 - B — save the custom map and return to map selection.
 
-The outer border is protected so players cannot accidentally erase the arena boundary. The custom map is kept separately from the three premade maps, so selecting a premade map does not overwrite your edit.
+The outer border and the two player spawn tiles are protected. The custom map is kept separately from the three premade maps while the game is running, so selecting a premade map does not overwrite your edit. Custom maps are not yet written to persistent storage after the title exits.
 
 ## Game
 
@@ -70,7 +70,7 @@ You can also run `build_and_deploy.cmd`. It invokes the 32-bit .NET Framework 4 
 
 ### Important XDK installation note
 
-The solution cannot supply Microsoft's compiler, libraries, or Visual Studio platform targets. If Visual Studio's platform dropdown does not contain **Xbox 360**, or `$(VCTargetsPath)\Platforms\Xbox 360` is missing, repair/reinstall the **FULL** XDK integration first. A VS2010 installation by itself is not enough. This is especially relevant to XDK installs where the Xbox 360 platform files did not get registered.
+The project adds both `$(XEDK)\\include\\xbox` and `$(XEDK)\\include` to the header search path. The game includes `xtl.h` for the Xbox 360 XDK controller API rather than the desktop Windows `xinput.h`; controller polling uses `XInitDevices`, `XGetDevices`, `XInputOpen`, and the handle-based `XInputGetState` API. The solution cannot supply Microsoft's compiler, libraries, or Visual Studio platform targets. If Visual Studio's platform dropdown does not contain **Xbox 360**, or `$(VCTargetsPath)\Platforms\Xbox 360` is missing, repair/reinstall the **FULL** XDK integration first. A VS2010 installation by itself is not enough. This is especially relevant to XDK installs where the Xbox 360 platform files did not get registered.
 
 ## Project layout
 
