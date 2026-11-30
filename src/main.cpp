@@ -368,7 +368,7 @@ static void Shoot(int n,DWORD now) {
  float diff=fabsf(NormAngle(target-aim));
  float wall=RayDistance(p->x,p->y,aim,NULL);
  int hit=(enemy->alive && dist<wall && diff<(p->homing?0.32f:0.10f));
- if(p->piercing && diff<0.10f)hit=1;
+ if(enemy->alive && p->piercing && diff<0.10f)hit=1;
  if(hit) {
   int damage=(int)(20.0f*p->damageMult);
   if(p->mineLayer)damage=(damage+1)/2;
