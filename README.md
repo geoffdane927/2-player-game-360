@@ -29,7 +29,7 @@ Use two Xbox 360 controllers.
 |---|---|
 | Move forward/back | Left stick up/down |
 | Strafe | Left stick left/right |
-| Turn / aim | Right stick left/right |
+| Aim in any direction | Right stick |
 | Fire | Right trigger |
 | Reload | B |
 | Previous / next weapon | D-pad left/right |
