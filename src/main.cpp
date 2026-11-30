@@ -153,20 +153,24 @@ static const int TEX_BATCH_CAPACITY=12000;
 static Vtx g_texVerts[TEX_BATCH_CAPACITY];
 static int g_texVertCount=0;
 static IDirect3DTexture9* g_batchTexture=NULL;
+static const int COLOR_BATCH_CAPACITY=8192;
+static Vtx g_colorVerts[COLOR_BATCH_CAPACITY];
+static int g_colorVertCount=0;
 static void FlushTextureBatch(IDirect3DTexture9* texture);
+static void FlushColorBatch(void) {
+ if(g_colorVertCount<=0)return;
+ g_dev->SetPixelShader(g_pixelShader);
+ g_dev->SetTexture(0,NULL);
+ g_dev->DrawPrimitiveUP(D3DPT_TRIANGLELIST,(UINT)(g_colorVertCount/3),g_colorVerts,sizeof(Vtx));
+ g_colorVertCount=0;
+}
 static void Rect(float x,float y,float w,float h,DWORD c) {
- Vtx v[4];
- float r=((c>>16)&255)/255.0f;
- float g=((c>>8)&255)/255.0f;
- float b=(c&255)/255.0f;
- float a=((c>>24)&255)/255.0f;
- int i;
- for(i=0;i<4;i++) { v[i].z=0.0f; v[i].w=1.0f; v[i].r=r; v[i].g=g; v[i].b=b; v[i].a=a; v[i].u=0.0f; v[i].v=0.0f; }
- v[0].x=x;   v[0].y=y;
- v[1].x=x+w; v[1].y=y;
- v[2].x=x;   v[2].y=y+h;
- v[3].x=x+w; v[3].y=y+h;
- g_dev->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP,2,v,sizeof(Vtx));
+ if(g_colorVertCount+6>COLOR_BATCH_CAPACITY)FlushColorBatch();
+ float r=((c>>16)&255)/255.0f,g=((c>>8)&255)/255.0f,b=(c&255)/255.0f,a=((c>>24)&255)/255.0f;
+ Vtx v0={x,y,0,1,r,g,b,a,0,0},v1={x+w,y,0,1,r,g,b,a,0,0};
+ Vtx v2={x,y+h,0,1,r,g,b,a,0,0},v3={x+w,y+h,0,1,r,g,b,a,0,0};
+ g_colorVerts[g_colorVertCount++]=v0;g_colorVerts[g_colorVertCount++]=v1;g_colorVerts[g_colorVertCount++]=v2;
+ g_colorVerts[g_colorVertCount++]=v2;g_colorVerts[g_colorVertCount++]=v1;g_colorVerts[g_colorVertCount++]=v3;
 }
 static DWORD Shade(DWORD c,float k) {
  int r=(int)(((c>>16)&255)*k), g=(int)(((c>>8)&255)*k), b=(int)((c&255)*k);
@@ -417,56 +421,42 @@ static void Mode7UV(Player* p,float sx,float sy,float offset,float w,float h,flo
  *u=wx;*v=wy;
 }
 static void DrawMode7Ceiling(Player* p,float offset,float w,float h,float horizon) {
- // Coarse affine ceiling mapping: 16x4 screen tiles keep the vertex count
- // low while the GPU performs texture filtering and triangle rasterization.
- // At 640 pixels wide this is about 1,800 quads (10,800 vertices).
- // AddTexturedQuad4 also auto-flushes safely if a view is wider.
- const float tileW=16.0f,tileH=4.0f;
+ const float tileW=32.0f,tileH=8.0f;
  int x,y;
  if(!g_floorTexture || !g_texturePixelShader || w<=0.0f || horizon<=0.0f)return;
- g_batchTexture=g_floorTexture;
- g_texVertCount=0;
+ FlushColorBatch();
+ g_batchTexture=g_floorTexture;g_texVertCount=0;
  for(y=0;y<horizon;y+=(int)tileH) {
-  float y1=(float)y+tileH;
-  if(y1>horizon)y1=horizon;
+  float y1=(float)y+tileH;if(y1>horizon)y1=horizon;
   for(x=0;x<(int)w;x+=(int)tileW) {
-   float x1=(float)x+tileW;
-   if(x1>w)x1=w;
+   float x1=(float)x+tileW;if(x1>w)x1=w;
    float u00,v00,u10,v10,u01,v01,u11,v11;
    Mode7UV(p,offset+(float)x,(float)y,offset,w,h,horizon,&u00,&v00);
    Mode7UV(p,offset+x1,(float)y,offset,w,h,horizon,&u10,&v10);
    Mode7UV(p,offset+(float)x,y1,offset,w,h,horizon,&u01,&v01);
    Mode7UV(p,offset+x1,y1,offset,w,h,horizon,&u11,&v11);
-   AddTexturedQuad4(offset+x,(float)y,offset+x1,y1,
-                    u00,v00,u10,v10,u01,v01,u11,v11,0xffffffff);
+   AddTexturedQuad4(offset+x,(float)y,offset+x1,y1,u00,v00,u10,v10,u01,v01,u11,v11,0xffffffff);
   }
  }
  FlushTextureBatch(g_floorTexture);
 }
 static void DrawMode7Floor(Player* p,float offset,float w,float h,float horizon) {
- // Match the ceiling's coarse 16x4 tiling. The old floor pass used 8x4
- // tiles, producing four times as many quads for no useful visual gain.
- const float tileW=16.0f,tileH=4.0f;
+ const float tileW=32.0f,tileH=8.0f;
  int x,y;
  if(!g_floorTexture || !g_texturePixelShader || w<=0.0f || horizon>=h)return;
- g_batchTexture=g_floorTexture;
- g_texVertCount=0;
+ FlushColorBatch();
+ g_batchTexture=g_floorTexture;g_texVertCount=0;
  for(y=(int)horizon;y<(int)h;y+=(int)tileH) {
-  float y0=(float)y;
-  if(y0<horizon)y0=horizon;
-  float y1=y0+tileH;
-  if(y1>h)y1=h;
+  float y0=(float)y;if(y0<horizon)y0=horizon;
+  float y1=y0+tileH;if(y1>h)y1=h;
   for(x=0;x<(int)w;x+=(int)tileW) {
-   float x0=(float)x;
-   float x1=x0+tileW;
-   if(x1>w)x1=w;
+   float x0=(float)x,x1=x0+tileW;if(x1>w)x1=w;
    float u00,v00,u10,v10,u01,v01,u11,v11;
    Mode7UV(p,offset+x0,y0,offset,w,h,horizon,&u00,&v00);
    Mode7UV(p,offset+x1,y0,offset,w,h,horizon,&u10,&v10);
    Mode7UV(p,offset+x0,y1,offset,w,h,horizon,&u01,&v01);
    Mode7UV(p,offset+x1,y1,offset,w,h,horizon,&u11,&v11);
-   AddTexturedQuad4(offset+x0,y0,offset+x1,y1,
-                    u00,v00,u10,v10,u01,v01,u11,v11,0xffffffff);
+   AddTexturedQuad4(offset+x0,y0,offset+x1,y1,u00,v00,u10,v10,u01,v01,u11,v11,0xffffffff);
   }
  }
  FlushTextureBatch(g_floorTexture);
@@ -503,6 +493,7 @@ static void DrawMode7FloorCeiling(Player* p,float offset,float w,float h,float h
 }
 static void DrawTexturedWalls(Player* p,float offset,float w,float h,float horizon) {
  int col,side;
+ FlushColorBatch();
  g_texVertCount=0;
  g_batchTexture=g_wallTexture;
  for(col=0;col<(int)w;col+=4) {
@@ -528,7 +519,6 @@ static void DrawTexturedWalls(Player* p,float offset,float w,float h,float horiz
 static void DrawRaycast(Player* p,int enemyIndex,float offset,float w,float h) {
  int col;
  float horizon=h*0.49f;
- OutputDebugStringA("SplitFire360: DrawRaycast entered\\n");
  Rect(offset,0,w,h,0xff263b55);
  Rect(offset,horizon,w,h-horizon,0xff30302c);
  // Render the ceiling first so the wall columns naturally cover its lower edge.
@@ -607,7 +597,6 @@ static void DrawHealth(Player* p,float offset,float w){Rect(offset+14,12,w-28,10
 static void DrawMenuPanel(int n,float offset,float w,float h){Player* p=&g_p[n];DWORD ac=n==0?0xff38bde8:0xffef9a45;Rect(offset,0,w,h,0xff101923);Rect(offset+30,35,w-60,h-70,0xff1d2a36);Rect(offset+30,35,w-60,8,ac);DrawString(n==0?"PLAYER 1":"PLAYER 2",offset+65,65,5,0xffffffff);DrawString("STARTER CRAFT",offset+65,105,3,0xffd5e0e8);Rect(offset+60,170,w-120,100,ac);DrawString("FIREBALL",offset+90,195,5,0xffffffff);DrawString("FIRE ELEMENT  NO WILDCARD",offset+90,235,2.2f,0xffffffff);Rect(offset+60,405,(w-140)*.5f,48,p->mode==0?ac:0xff344452);DrawString("RAYCAST",offset+80,421,3,0xffffffff);Rect(offset+80+(w-140)*.5f,405,(w-140)*.5f,48,p->mode==1?ac:0xff344452);DrawString("2D",offset+100+(w-140)*.5f,421,4,0xffffffff);Rect(offset+60,500,w-120,18,p->ready?0xff39c978:0xff5b6670);DrawString(p->ready?"READY":"PRESS A TO READY",offset+65,540,3,0xffffffff);DrawString("Y SWITCH VIEW",offset+65,575,2,0xffaab8c5);DrawString("DEATH OPENS THE CRAFTING BENCH",offset+65,595,1.7f,0xffaab8c5);DrawString("LS MOVE RS TURN RT FIRE B RELOAD",offset+65,625,1.7f,0xffaab8c5);}
 static void DrawPlayerView(int n,float x,float w) {
  Player* p=&g_p[n];
- if(g_state==STATE_MATCH)OutputDebugStringA(n==0?"SplitFire360: render player 1\\n":"SplitFire360: render player 2\\n");
  if(g_state==STATE_WEAPON_SELECT) { DrawMenuPanel(n,x,w,(float)SCREEN_H); return; }
  if(p->mode==0)DrawRaycast(p,1-n,x,w,(float)SCREEN_H);
  else Draw2D(p,1-n,x,w,(float)SCREEN_H);
@@ -711,6 +700,7 @@ static void Render() {
    DrawPlayerView(1,SCREEN_W/2.0f,SCREEN_W/2.0f);
    Rect(SCREEN_W/2-1,0,2,SCREEN_H,0xff05080b);
   }
+  FlushColorBatch();
   g_dev->EndScene();
  }
  g_dev->Present(NULL,NULL,NULL,NULL);
@@ -769,14 +759,25 @@ static void InitAudio() {
  if(FAILED(hr)||!g_audio){OutputDebugStringA("SplitFire360: XAudio2 initialization failed\\n");return;}
  hr=g_audio->CreateMasteringVoice(&g_masterVoice);
  if(FAILED(hr)){OutputDebugStringA("SplitFire360: mastering voice creation failed\\n");return;}
- if(LoadPcmWave("game:\\music.wav",&g_musicData,&g_musicBytes,&g_musicFormat)){
-  if(SUCCEEDED(g_audio->CreateSourceVoice(&g_musicVoice,&g_musicFormat))){
+ if(!LoadPcmWave("game:\\music.wav",&g_musicData,&g_musicBytes,&g_musicFormat))
+  LoadPcmWave("music.wav",&g_musicData,&g_musicBytes,&g_musicFormat);
+ if(g_musicData){
+  hr=g_audio->CreateSourceVoice(&g_musicVoice,&g_musicFormat);
+  if(SUCCEEDED(hr)&&g_musicVoice){
    XAUDIO2_BUFFER mb;ZeroMemory(&mb,sizeof(mb));mb.AudioBytes=g_musicBytes;mb.pAudioData=g_musicData;mb.Flags=XAUDIO2_END_OF_STREAM;mb.LoopCount=XAUDIO2_LOOP_INFINITE;
-   if(SUCCEEDED(g_musicVoice->SubmitSourceBuffer(&mb,NULL)))g_musicVoice->Start(0);
-  }
- }else OutputDebugStringA("SplitFire360: game:\\music.wav missing or unsupported WAV format\\n");
- if(LoadPcmWave("game:\\spellcast.wav",&g_spellData,&g_spellBytes,&g_spellFormat))g_audio->CreateSourceVoice(&g_spellVoice,&g_spellFormat);
- else OutputDebugStringA("SplitFire360: game:\\spellcast.wav missing or unsupported WAV format\\n");
+   hr=g_musicVoice->SubmitSourceBuffer(&mb,NULL);
+   if(SUCCEEDED(hr))hr=g_musicVoice->Start(0);
+   if(FAILED(hr))OutputDebugStringA("SplitFire360: music voice submit/start failed\\n");
+   else OutputDebugStringA("SplitFire360: looping music started\\n");
+  }else OutputDebugStringA("SplitFire360: music source voice creation failed\\n");
+ }else OutputDebugStringA("SplitFire360: music.wav not found or unsupported; check XDK deployment\\n");
+ if(!LoadPcmWave("game:\\spellcast.wav",&g_spellData,&g_spellBytes,&g_spellFormat))
+  LoadPcmWave("spellcast.wav",&g_spellData,&g_spellBytes,&g_spellFormat);
+ if(g_spellData){
+  hr=g_audio->CreateSourceVoice(&g_spellVoice,&g_spellFormat);
+  if(FAILED(hr))OutputDebugStringA("SplitFire360: spell source voice creation failed\\n");
+  else OutputDebugStringA("SplitFire360: spell sound loaded\\n");
+ }else OutputDebugStringA("SplitFire360: spellcast.wav not found or unsupported; check XDK deployment\\n");
 }
 static HRESULT InitD3D() {
  D3DPRESENT_PARAMETERS pp;
