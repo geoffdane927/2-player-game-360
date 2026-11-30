@@ -46,10 +46,11 @@ Use two Xbox 360 controllers.
 |---|---|
 | Move forward/back | Left stick up/down |
 | Strafe | Left stick left/right |
-| Aim in any direction | Right stick |
+| Raycast: turn left/right | Right stick left/right |
+| 2D: aim in any direction | Right stick |
 | Fire | Right trigger |
 | Reload | B (during a match) |
-| Previous / next weapon | D-pad left/right |
+| Previous / next weapon | D-pad left/right or LB/RB |
 | Switch Raycast / 2D view | Y |
 | Ready at weapon select | A |
 
