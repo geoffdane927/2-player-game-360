@@ -26,7 +26,19 @@ Each player has an independent view mode:
 - **Raycast** — first-person pseudo-3D walls and opponent rendering.
 - **2D** — top-down arena view. Walls are opaque: opponents behind walls are hidden, and shots are stopped by the wall between the players.
 
-Both players fight in the same arena. Each chooses a weapon and view before the match starts.
+Both players start each match with a pistol. The pistol has **5 shots per magazine**, and each normal hit deals **20 damage**, so five clean hits defeat a player with 100 health. Reload with B.
+
+### Death upgrades
+
+When a player is eliminated, their game pauses on a three-card upgrade draft while the other player can keep fighting. Use D-pad left/right to choose a card and A to take it; the player then respawns at their starting position with their upgraded build. Each draft offers three different cards, randomly selected from a pool of 24. Upgrades accumulate for the rest of that match and reset when a new match begins.
+
+The card pool includes:
+
+- **Mine Layer** — pistol hits deal half damage and plant a visible mine; the mine deals the other half when an opponent gets close.
+- **Wobbly Sights** — the aim line/crosshair oscillates within 30 degrees of the intended aim, while shots deal double damage.
+- Glass Cannon, Speed Demon, Heavy Caliber, Quickdraw, Extended Mag, Vitality, Kevlar, Vampire, Wall Piercer, Frost Shot, Knockback, Regenerator, Burst Fire, Blast Mine, Energy Shield, Last Stand, Homing Round, Death Bomb, Rapid Reload, Scavenger, Double Trouble, and Adrenaline.
+
+Cards are distinct upgrades, not just simple damage/health choices: several add mines, shields, wall-piercing, freezing, knockback, extra follow-up shots, lethal-hit protection, or death-triggered explosives.
 
 ### Weapons
 
@@ -50,11 +62,11 @@ Use two Xbox 360 controllers.
 | 2D: aim in any direction | Right stick |
 | Fire | Right trigger |
 | Reload | B (during a match) |
-| Previous / next weapon | D-pad left/right or LB/RB |
+| Choose an upgrade after dying | D-pad left/right, then A |
 | Switch Raycast / 2D view | Y |
 | Ready at weapon select | A |
 
-The weapon-selection screen lets each player select their weapon and view independently. Both players must press A to begin. During a match, Player 1 can press Back to return to the main menu.
+The pre-match screen lets each player choose their view independently; both players start with the pistol and must press A to begin. During a match, Player 1 can press Back to return to the main menu.
 
 ## Build and deploy
 
