@@ -1,54 +1,78 @@
 # SplitFire 360
 
-A native Xbox 360 two-player split-screen arena shooter. It uses only XDK/Direct3D 9 primitives; there are no external art or audio assets.
+A native Xbox 360 two-player split-screen arena shooter. It uses XDK/Direct3D 9 primitives and has no external art or audio assets.
 
 ## Menus and maps
 
-The game now opens on a main menu. Player 1 navigates with D-pad Up/Down and confirms with A:
+The main menu offers Play, Select Map, and Map Editor. Player 1 navigates with D-pad Up/Down and confirms with A.
 
-- **Play** — go to the two-player weapon/view selection screen.
+- **Play** — opens the two-player view selection screen.
 - **Select Map** — choose Arena One, Crossroads, Pillars, or the saved Custom Map.
-- **Map Editor** — open the custom map editor.
+- **Map Editor** — edit the 16×16 custom arena. D-pad moves the cursor, A paints a wall, X erases, and B saves and returns.
 
-The map editor is controlled by Player 1:
+The outer border and both player spawn tiles are protected. The custom map is kept in memory while the title runs; it is not yet exported to persistent storage.
 
-- D-pad — move the cursor around the 16×16 grid.
-- A — paint a wall.
-- X — erase a wall.
-- B — save the custom map and return to map selection.
+## Elemental crafting combat
 
-The outer border and the two player spawn tiles are protected. The custom map is kept separately from the three premade maps while the game is running, so selecting a premade map does not overwrite your edit. Custom maps are not yet written to persistent storage after the title exits.
+Both players begin with a simple **Fireball** (Fire attack + Fire element, no wildcard). When a player is eliminated, that player enters the crafting bench while the opponent can keep fighting. Craft a new weapon from three independent slots, then press A to respawn with it. Your recipe stays equipped until your next death, when you can rebuild it.
 
-## Game
+### Slot 1 — Attack type
 
-Each player has an independent view mode:
+This determines the projectile's delivery style, speed, hitbox size, base damage, firing cadence, and lifetime.
 
-- **Raycast** — first-person pseudo-3D walls and opponent rendering.
-- **2D** — top-down arena view. Walls are opaque: opponents behind walls are hidden, and shots are stopped by the wall between the players.
+| Attack element | Attack behavior |
+|---|---|
+| **Fire** | Fireball — medium-speed, heavy projectile with a large hitbox |
+| **Water** | Water Stream — very fast, rapid-fire stream with a narrow hitbox |
+| **Earth** | Stone Bolt — slow, heavy projectile with high impact damage |
+| **Air** | Wind Slash — fast, thin projectile |
+| **Lightning** | Lightning Arc — extremely fast, precise projectile |
+| **Ice** | Ice Shard — balanced speed and hitbox |
+| **Nature** | Thorn Dart — quick, accurate projectile |
+| **Shadow** | Void Orb — slow, heavy projectile with a generous hitbox |
 
-Both players start each match with a pistol. The pistol has **5 shots per magazine**, and each normal hit deals **20 damage**, so five clean hits defeat a player with 100 health. Reload with B.
+### Slot 2 — Element type
 
-### Death upgrades
+This changes the projectile's color and its on-hit payload, independently of the attack style.
 
-When a player is eliminated, their game pauses on a three-card upgrade draft while the other player can keep fighting. Use D-pad left/right to choose a card and A to take it; the player then respawns at their starting position with their upgraded build. Each draft offers three different cards, randomly selected from a pool of 24. Upgrades accumulate for the rest of that match and reset when a new match begins.
+| Element | On-hit effect |
+|---|---|
+| **Fire** — orange | Adds direct impact damage |
+| **Water** — blue | Slows the opponent briefly |
+| **Earth** — brown | Knocks the opponent backward |
+| **Air** — pale cyan | Pushes the opponent |
+| **Lightning** — yellow | Adds bonus direct damage |
+| **Ice** — icy blue | Freezes the opponent briefly |
+| **Nature** — green | Restores a small amount of your health |
+| **Shadow** — purple | Steals a portion of the damage dealt as health |
 
-The card pool includes:
+The slots combine rather than overwrite one another. Examples:
 
-- **Mine Layer** — pistol hits deal half damage and plant a visible mine; the mine deals the other half when an opponent gets close.
-- **Wobbly Sights** — the aim line/crosshair oscillates within 30 degrees of the intended aim, while shots deal double damage.
-- Glass Cannon, Speed Demon, Heavy Caliber, Quickdraw, Extended Mag, Vitality, Kevlar, Vampire, Wall Piercer, Frost Shot, Knockback, Regenerator, Burst Fire, Blast Mine, Energy Shield, Last Stand, Homing Round, Death Bomb, Rapid Reload, Scavenger, Double Trouble, and Adrenaline.
+- **Fire attack + Water element = Water Ball:** a blue, medium-speed ball with a large hitbox and the Water slow effect.
+- **Water attack + Fire element = Fire Breath:** a very fast, short-range stream of orange projectiles.
+- **Earth attack + Ice element = Frost Stone Bolt:** a slow, heavy icy projectile that freezes on impact.
+- **Lightning attack + Nature element = Nature Lightning Arc:** a very fast green bolt that restores health when it hits.
 
-Cards are distinct upgrades, not just simple damage/health choices: several add mines, shields, wall-piercing, freezing, knockback, extra follow-up shots, lethal-hit protection, or death-triggered explosives.
+### Slot 3 — Wildcard
 
-### Weapons
+Wildcards add a special modifier, and every active wildcard has a balancing drawback.
 
-| Weapon | Magazine | Reserve | Behavior |
-|---|---:|---:|---|
-| Shotgun | 8 | 32 | Slow, close-range, high-damage shot |
-| Assault rifle | 30 | 120 | Fast automatic fire |
-| Sniper | 5 | 20 | Slow, precise, 100-damage hit |
+| Wildcard | Bonus | Reduction |
+|---|---|---|
+| **None** | No modifier | No penalty |
+| **Overcharge** | 30% more damage | 25% slower projectiles |
+| **Split Shot** | Fires three projectiles | Each deals 45% less damage |
+| **Seeker** | Projectiles curve toward the opponent | 25% less damage |
+| **Heavy Core** | 50% larger hitbox and 20% more damage | 35% slower projectiles |
+| **Rapid Cast** | 40% faster firing | 25% less damage |
+| **Piercing** | Passes through one wall tile | 35% less damage |
+| **Fan Cast** | Fires a three-projectile spread | Each deals 40% less damage |
 
-Players have 100 health and respawn after 2.3 seconds.
+### Projectile simulation
+
+Projectiles are simulated in world space rather than applying damage instantly when the trigger is pressed. They have velocity, travel time, lifetime, and a radius-based hitbox. They collide with map walls and players; a shot only damages an opponent if it physically reaches them. Projectile color comes from the selected element slot. Attack types also use different projectile speeds, sizes, damage, and firing intervals.
+
+The current magazine is five shots, with B to reload. Both players have 100 health. Crafting replaces the previous random three-card death-upgrade draft.
 
 ## Controls
 
@@ -58,15 +82,15 @@ Use two Xbox 360 controllers.
 |---|---|
 | Move forward/back | Left stick up/down |
 | Strafe | Left stick left/right |
-| Raycast: turn left/right | Right stick left/right |
-| 2D: aim in any direction | Right stick |
+| Raycast: turn | Right stick left/right |
+| 2D: aim | Right stick |
 | Fire | Right trigger |
-| Reload | B (during a match) |
-| Choose an upgrade after dying | D-pad left/right, then A |
+| Reload | B |
+| Open/operate crafting bench after death | D-pad left/right selects slot; D-pad up/down changes its value; A crafts and respawns |
 | Switch Raycast / 2D view | Y |
 | Ready at pre-match view select | A |
 
-The pre-match screen lets each player choose their view independently; both players start with the pistol and must press A to begin. During a match, Player 1 can press Back to return to the main menu.
+During a match, Player 1 can press Back to return to the main menu.
 
 ## Build and deploy
 
@@ -77,21 +101,17 @@ Requirements:
 3. Xbox 360 Neighborhood configured with the console registered as the **Default Console**.
 4. The console must be reachable over the network and have the XBDM debugging service/plugin running.
 
-Open **SplitFire360.sln** in Visual Studio 2010 and choose **Release | Xbox 360**. The project is configured for XDK deployment, and its Release post-build step runs `xbreboot.exe` against the deployed remote path to launch the title on the Neighborhood default console.
+Open **SplitFire360.sln** in Visual Studio 2010 and choose **Release | Xbox 360**. The project is configured for XDK deployment. You can also run `build_and_deploy.cmd`, which invokes the 32-bit .NET Framework 4 MSBuild used by the legacy Xbox 360 XDK.
 
-You can also run `build_and_deploy.cmd`. It invokes the 32-bit .NET Framework 4 MSBuild used by the legacy Xbox 360 XDK.
-
-### Important XDK installation note
-
-The project adds both `$(XEDK)\\include\\xbox` and `$(XEDK)\\include` to the header search path. The game includes `xtl.h` for Xbox 360 XDK declarations rather than desktop Windows `xinput.h`; it polls the two controller user indices with `XInputGetState`. The renderer compiles a tiny vertex and pixel shader with the XDK's `D3DXCompileShader`, creates an explicit vertex declaration, and uses pre-transformed screen-space vertices. This is necessary because the Xbox 360 renderer cannot rely on the desktop fixed-function FVF path. The project links `d3dx9.lib` and `xgraphics.lib` for that shader setup. The solution cannot supply Microsoft's compiler, libraries, or Visual Studio platform targets. If Visual Studio's platform dropdown does not contain **Xbox 360**, or `$(VCTargetsPath)\Platforms\Xbox 360` is missing, repair/reinstall the **FULL** XDK integration first. A VS2010 installation by itself is not enough. This is especially relevant to XDK installs where the Xbox 360 platform files did not get registered.
+The project uses `xtl.h` for Xbox 360 declarations and polls controller user indices with `XInputGetState`. The renderer compiles a small vertex and pixel shader with the XDK's `D3DXCompileShader`, creates an explicit vertex declaration, and draws pre-transformed screen-space vertices. If the Visual Studio platform dropdown does not contain **Xbox 360**, repair/reinstall the **full** XDK integration first; a VS2010 installation by itself is not enough.
 
 ## Project layout
 
 - `SplitFire360.sln` — Visual Studio 2010 solution.
-- `SplitFire360.vcxproj` — Xbox 360 XDK application project, with deploy configuration.
-- `src/main.cpp` — game, native XDK controller input, menus, map editor, raycaster, top-down renderer, collision and combat.
-- `build_and_deploy.cmd` — 32-bit legacy MSBuild launcher.
+- `SplitFire360.vcxproj` — Xbox 360 XDK application project.
+- `src/main.cpp` — game logic, elemental crafting, projectile simulation, menus, map editor, raycaster, top-down renderer, collision and combat.
+- `build_and_deploy.cmd` — legacy MSBuild launcher.
 
 ## Current prototype scope
 
-This is a self-contained prototype: two local human players, three premade maps plus one editable custom map, three weapons, health/ammo/reload, respawn, split-screen, two camera modes, main menu, map selection and a tile-based map editor. It does not include bots, online multiplayer, sound, or persistent map-file export outside the running title.
+The prototype includes two local human players, three premade maps plus one editable custom map, two camera modes, elemental crafting with eight attack types and eight element payloads, seven wildcard modifiers, physical projectile travel and collision, health/ammo/reload, split-screen, a main menu, map selection, and a tile-based map editor. It does not include bots, online multiplayer, sound, or persistent map-file export.
