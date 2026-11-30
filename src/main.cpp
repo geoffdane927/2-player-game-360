@@ -32,7 +32,7 @@ static IDirect3DTexture9* g_avatarTexture=NULL;
 static LPXAVATARRENDERER g_avatarRenderer[2]={NULL,NULL};
 static XAVATAR_METADATA g_avatarMetadata[2];
 static int g_avatarSystemInitialized=0;
-static const int AVATAR_TARGET_SIZE=256;
+static const int AVATAR_TARGET_WIDTH=1280;\nstatic const int AVATAR_TARGET_HEIGHT=256;
 static const char* g_vsSource =
  "struct VS_IN { float4 Pos : POSITION; float4 Col : COLOR0; float2 UV : TEXCOORD0; };\n"
  "struct VS_OUT { float4 Pos : POSITION; float4 Col : TEXCOORD0; float2 UV : TEXCOORD1; };\n"
@@ -578,7 +578,7 @@ static void DrawAvatarModel(Player* viewer,Player* target,int targetIndex,float 
  {
   IDirect3DSurface9* oldTarget=NULL;
   IDirect3DSurface9* oldDepth=NULL;
-  D3DRECT tile={0,0,AVATAR_TARGET_SIZE,AVATAR_TARGET_SIZE};
+  D3DRECT tile={0,0,AVATAR_TARGET_WIDTH,AVATAR_TARGET_HEIGHT};
   D3DVECTOR4 clearColor={0.015f,0.02f,0.03f,0.0f};
   XMMATRIX modelMatrix,viewMatrix,projectionMatrix;
   HRESULT hr;
@@ -589,7 +589,7 @@ static void DrawAvatarModel(Player* viewer,Player* target,int targetIndex,float 
   if(SUCCEEDED(hr)) {
    D3DVIEWPORT9 avatarViewport;
    avatarViewport.X=0; avatarViewport.Y=0;
-   avatarViewport.Width=AVATAR_TARGET_SIZE; avatarViewport.Height=AVATAR_TARGET_SIZE;
+   avatarViewport.Width=AVATAR_TARGET_WIDTH; avatarViewport.Height=AVATAR_TARGET_HEIGHT;
    avatarViewport.MinZ=0.0f; avatarViewport.MaxZ=1.0f;
    g_dev->SetViewport(&avatarViewport);
    g_dev->SetRenderState(D3DRS_SCISSORTESTENABLE,FALSE);
@@ -602,7 +602,7 @@ static void DrawAvatarModel(Player* viewer,Player* target,int targetIndex,float 
    viewMatrix=XMMatrixLookToRH(XMVectorSet(0.0f,1.0f,2.0f,0.0f),
                                XMVectorSet(0.0f,0.0f,-1.0f,0.0f),
                                XMVectorSet(0.0f,1.0f,0.0f,0.0f));
-   projectionMatrix=XMMatrixPerspectiveFovRH(XM_PI/4.0f,1.0f,0.01f,20.0f);
+   projectionMatrix=XMMatrixPerspectiveFovRH(XM_PI/4.0f,(float)AVATAR_TARGET_WIDTH/(float)AVATAR_TARGET_HEIGHT,0.01f,20.0f);
    if(g_avatarRenderer[targetIndex]->GetStatus()==S_OK) {
     g_avatarRenderer[targetIndex]->Render(g_dev,modelMatrix,viewMatrix,projectionMatrix);
    } else {
@@ -910,13 +910,13 @@ static HRESULT InitD3D() {
  HRESULT hr=g_d3d->CreateDevice(0,D3DDEVTYPE_HAL,NULL,D3DCREATE_HARDWARE_VERTEXPROCESSING,&pp,&g_dev);
  if(SUCCEEDED(hr)) {
   D3DSURFACE_PARAMETERS avatarParams={0};
-  HRESULT avatarHr=g_dev->CreateRenderTarget(AVATAR_TARGET_SIZE,AVATAR_TARGET_SIZE,D3DFMT_A8R8G8B8,D3DMULTISAMPLE_NONE,0,0,&g_avatarRenderSurface,&avatarParams);
+  HRESULT avatarHr=g_dev->CreateRenderTarget(AVATAR_TARGET_WIDTH,AVATAR_TARGET_HEIGHT,D3DFMT_A8R8G8B8,D3DMULTISAMPLE_NONE,0,0,&g_avatarRenderSurface,&avatarParams);
   if(SUCCEEDED(avatarHr)) {
    avatarParams.Base=g_avatarRenderSurface->Size/GPU_EDRAM_TILE_SIZE;
    avatarParams.HierarchicalZBase=0;
-   avatarHr=g_dev->CreateDepthStencilSurface(AVATAR_TARGET_SIZE,AVATAR_TARGET_SIZE,D3DFMT_D24S8,D3DMULTISAMPLE_NONE,0,0,&g_avatarDepthSurface,&avatarParams);
+   avatarHr=g_dev->CreateDepthStencilSurface(AVATAR_TARGET_WIDTH,AVATAR_TARGET_HEIGHT,D3DFMT_D24S8,D3DMULTISAMPLE_NONE,0,0,&g_avatarDepthSurface,&avatarParams);
   }
-  if(SUCCEEDED(avatarHr))avatarHr=g_dev->CreateTexture(AVATAR_TARGET_SIZE,AVATAR_TARGET_SIZE,1,0,D3DFMT_LE_A8R8G8B8,0,&g_avatarTexture,NULL);
+  if(SUCCEEDED(avatarHr))avatarHr=g_dev->CreateTexture(AVATAR_TARGET_WIDTH,AVATAR_TARGET_HEIGHT,1,0,D3DFMT_LE_A8R8G8B8,0,&g_avatarTexture,NULL);
   if(FAILED(avatarHr))OutputDebugStringA("SplitFire360: avatar render target creation failed; using fallback avatar\n");
   hr=Init2DRenderer();
   if(FAILED(hr)) OutputDebugStringA("SplitFire360: renderer initialization failed\n");
