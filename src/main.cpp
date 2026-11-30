@@ -529,7 +529,6 @@ static HRESULT InitD3D() {
  return hr;
 }
 void __cdecl main() {
- XInitDevices(0,NULL);
  InitPads();
  if(FAILED(InitD3D()))return;
  InitGame();
