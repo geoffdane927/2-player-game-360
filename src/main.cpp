@@ -29,23 +29,25 @@ static HRESULT Init2DRenderer() {
  hr=D3DXCompileShader(g_vsSource,(UINT)strlen(g_vsSource),NULL,NULL,"main","vs_2_0",0,&code,&errors,NULL);
  if(FAILED(hr)) {
   if(errors) { OutputDebugStringA((const char*)errors->GetBufferPointer()); errors->Release(); }
-  OutputDebugStringA("SplitFire360: vertex shader compilation failed\\n");
+  OutputDebugStringA("SplitFire360: vertex shader compilation failed\n");
   return hr;
  }
+ if(errors) { errors->Release(); errors=NULL; }
  hr=g_dev->CreateVertexShader((const DWORD*)code->GetBufferPointer(),&g_vertexShader);
  code->Release(); code=NULL;
- if(FAILED(hr)) { OutputDebugStringA("SplitFire360: CreateVertexShader failed\\n"); return hr; }
+ if(FAILED(hr)) { OutputDebugStringA("SplitFire360: CreateVertexShader failed\n"); return hr; }
  hr=D3DXCompileShader(g_psSource,(UINT)strlen(g_psSource),NULL,NULL,"main","ps_2_0",0,&code,&errors,NULL);
  if(FAILED(hr)) {
   if(errors) { OutputDebugStringA((const char*)errors->GetBufferPointer()); errors->Release(); }
-  OutputDebugStringA("SplitFire360: pixel shader compilation failed\\n");
+  OutputDebugStringA("SplitFire360: pixel shader compilation failed\n");
   return hr;
  }
+ if(errors) { errors->Release(); errors=NULL; }
  hr=g_dev->CreatePixelShader((const DWORD*)code->GetBufferPointer(),&g_pixelShader);
  code->Release(); code=NULL;
- if(FAILED(hr)) { OutputDebugStringA("SplitFire360: CreatePixelShader failed\\n"); return hr; }
+ if(FAILED(hr)) { OutputDebugStringA("SplitFire360: CreatePixelShader failed\n"); return hr; }
  hr=g_dev->CreateVertexDeclaration(decl,&g_vertexDecl);
- if(FAILED(hr)) { OutputDebugStringA("SplitFire360: CreateVertexDeclaration failed\\n"); return hr; }
+ if(FAILED(hr)) { OutputDebugStringA("SplitFire360: CreateVertexDeclaration failed\n"); return hr; }
  return S_OK;
 }
 static void Bind2DRenderer() {
@@ -551,9 +553,9 @@ static HRESULT InitD3D() {
  HRESULT hr=g_d3d->CreateDevice(0,D3DDEVTYPE_HAL,NULL,D3DCREATE_HARDWARE_VERTEXPROCESSING,&pp,&g_dev);
  if(SUCCEEDED(hr)) {
   hr=Init2DRenderer();
-  if(FAILED(hr)) OutputDebugStringA("SplitFire360: renderer initialization failed\\n");
+  if(FAILED(hr)) OutputDebugStringA("SplitFire360: renderer initialization failed\n");
  }
- if(FAILED(hr)) OutputDebugStringA("SplitFire360: Direct3D device initialization failed\\n");
+ if(FAILED(hr)) OutputDebugStringA("SplitFire360: Direct3D device initialization failed\n");
  return hr;
 }
 void __cdecl main() {
