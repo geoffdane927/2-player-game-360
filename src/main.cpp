@@ -115,7 +115,7 @@ struct Player {
  int reloading;
  int draftPending,cardChoice,cardOptions[3],cardCount;
  int mineLayer,wobblyAim,armor,vampire,piercing,regen,knockback,burst,explosive,shield,lifeSteal;
- int magBonus,extraLife,freeze,homing,deathBomb,rapidReload,scavenger;
+ int magBonus,extraLife,freeze,freezeShot,homing,deathBomb,rapidReload,scavenger,maxHp;
  float damageMult,moveMult,fireMult;
  DWORD lastRegen;
 };
@@ -188,7 +188,7 @@ static void ResetPlayer(int n) {
  p->x=(n==0)?1.5f:14.5f;
  p->y=(n==0)?1.5f:14.5f;
  p->angle=(n==0)?0.65f:-2.5f;
- p->hp=100; p->alive=1; p->ammo=5+p->magBonus; p->reserve=999;
+ p->hp=p->maxHp>0?p->maxHp:100; p->alive=1; p->ammo=5+p->magBonus; p->reserve=999;
  p->reloading=0; p->reloadAt=0; p->nextShot=0;
  p->draftPending=0; p->cardChoice=0; p->cardCount=0; p->lastRegen=GetTickCount();
 }
@@ -197,7 +197,7 @@ static void InitGame() {
  for(i=0;i<2;i++) {
   ZeroMemory(&g_p[i],sizeof(Player));
   g_p[i].weapon=WEAPON_PISTOL; g_p[i].mode=0; g_p[i].ready=0;
-  g_p[i].damageMult=1.0f; g_p[i].moveMult=1.0f; g_p[i].fireMult=1.0f;
+  g_p[i].damageMult=1.0f; g_p[i].moveMult=1.0f; g_p[i].fireMult=1.0f; g_p[i].maxHp=100;
   ResetPlayer(i);
  }
  g_state=STATE_MAIN_MENU; g_menuChoice=0; g_mapChoice=0;
@@ -298,16 +298,16 @@ static void ApplyCard(Player* p,int id) {
  switch(id) {
  case 0:p->mineLayer=1;break;
  case 1:p->wobblyAim=1;p->damageMult*=2.0f;break;
- case 2:p->damageMult*=2.0f;p->hp=65;break;
+ case 2:p->damageMult*=2.0f;p->maxHp=65;p->hp=65;break;
  case 3:p->moveMult*=1.45f;break;
  case 4:p->damageMult*=1.5f;break;
  case 5:p->fireMult*=1.55f;break;
  case 6:p->magBonus+=3;p->ammo+=3;break;
- case 7:p->extraLife=1;p->hp+=50;if(p->hp>150)p->hp=150;break;
+ case 7:p->maxHp+=50;p->hp+=50;if(p->hp>p->maxHp)p->hp=p->maxHp;break;
  case 8:p->armor=1;break;
  case 9:p->vampire=1;break;
  case 10:p->piercing=1;break;
- case 11:p->freeze=1;break;
+ case 11:p->freezeShot=1;break;
  case 12:p->knockback=1;break;
  case 13:p->regen=1;break;
  case 14:p->burst=1;break;
@@ -363,13 +363,15 @@ static void Shoot(int n,DWORD now) {
   if(p->mineLayer)damage=(damage+1)/2;
   if(p->homing)damage=(int)(damage*1.15f);
   Damage(enemy,damage,now);
-  if(p->vampire)p->hp+=damage/5;
-  if(p->freeze)enemy->freeze=90;
+  if(p->vampire) { p->hp+=damage/5;if(p->hp>p->maxHp)p->hp=p->maxHp; }
+  if(p->freezeShot)enemy->freeze=90;
   if(p->knockback) { enemy->x+=cosf(target)*0.35f;enemy->y+=sinf(target)*0.35f; }
   if(p->scavenger)p->ammo=WeaponMag(p->weapon)+p->magBonus;
  }
  if(p->mineLayer || p->explosive) {
   int i; float place=dist<5.0f?dist:5.0f;
+  float wallDistance=RayDistance(p->x,p->y,aim,NULL);
+  if(place>wallDistance)place=wallDistance;
   if(place<0.8f)place=0.8f;
   for(i=0;i<24;i++)if(!g_mines[i].active) {
    g_mines[i].x=p->x+cosf(aim)*place;g_mines[i].y=p->y+sinf(aim)*place;
@@ -398,7 +400,7 @@ static void UpdatePlayer(int n,DWORD now,float dt) {
  }
  if(PressY(n))p->mode=1-p->mode;
  if(p->freeze>0)p->freeze--;
- if(p->regen && (DWORD)(now-p->lastRegen)>=1000) { if(p->hp<100)p->hp+=3; p->lastRegen=now; }
+ if(p->regen && (DWORD)(now-p->lastRegen)>=1000) { if(p->hp<p->maxHp) { p->hp+=3;if(p->hp>p->maxHp)p->hp=p->maxHp; } p->lastRegen=now; }
  if(PressB(n))StartReload(p,now);
  UpdateReload(p,now);
  float lx=pad->sThumbLX/32767.0f,ly=pad->sThumbLY/32767.0f;
@@ -563,7 +565,7 @@ static void DrawDraftPanel(Player* p,float offset,float w) {
 static void DrawHealth(Player* p,float offset,float w) {
  Rect(offset+14,12,w-28,10,0xff343c45);
  Rect(offset+14,12,(w-28)*(p->hp/100.0f),10,p->hp>35?0xff38c878:0xffe34c4c);
- Rect(offset+14,27,(w-28)*(p->ammo/(float)WeaponMag(p->weapon)),5,0xffe5c15c);
+ Rect(offset+14,27,(w-28)*(p->ammo/(float)(WeaponMag(p->weapon)+p->magBonus)),5,0xffe5c15c);
  DrawString("PISTOL",offset+14,42,2.0f,0xffffffff);
  {
   char ammoText[12];
@@ -580,12 +582,9 @@ static void DrawMenuPanel(int n,float offset,float w,float h) {
  DrawString(n==0?"PLAYER 1":"PLAYER 2",offset+65,65,5.0f,0xffffffff);
  DrawString("CHOOSE WEAPON",offset+65,105,3.0f,0xffd5e0e8);
  // Three weapon cards
- Rect(offset+60,145,w-120,64,p->weapon==WEAPON_SHOTGUN?accent:0xff344452);
- DrawString("SHOTGUN",offset+90,165,5.0f,0xffffffff);
- Rect(offset+60,225,w-120,64,p->weapon==WEAPON_AR?accent:0xff344452);
- DrawString("ASSAULT RIFLE",offset+90,245,4.0f,0xffffffff);
- Rect(offset+60,305,w-120,64,p->weapon==WEAPON_SNIPER?accent:0xff344452);
- DrawString("SNIPER",offset+90,325,5.0f,0xffffffff);
+ Rect(offset+60,170,w-120,100,accent);
+ DrawString("STARTER PISTOL",offset+90,195,5.0f,0xffffffff);
+ DrawString("5 SHOTS 20 DAMAGE EACH",offset+90,235,2.5f,0xffffffff);
  // Mode selector
  Rect(offset+60,405,(w-140)*0.5f,48,p->mode==0?accent:0xff344452);
  DrawString("RAYCAST",offset+80,421,3.0f,0xffffffff);
@@ -594,7 +593,7 @@ static void DrawMenuPanel(int n,float offset,float w,float h) {
  Rect(offset+60,500,w-120,18,p->ready?0xff39c978:0xff5b6670);
  DrawString(p->ready?"READY":"PRESS A TO READY",offset+65,540,3.0f,0xffffffff);
  DrawString("Y SWITCH VIEW",offset+65,575,2.0f,0xffaab8c5);
- DrawString("DPAD OR LB RB WEAPON",offset+65,595,2.0f,0xffaab8c5);
+ DrawString("START WITH PISTOL",offset+65,595,2.0f,0xffaab8c5);
  DrawString("LS MOVE RS TURN RT FIRE B RELOAD",offset+65,625,2.0f,0xffaab8c5);
 }
 static void DrawPlayerView(int n,float x,float w) {
