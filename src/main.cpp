@@ -759,6 +759,8 @@ static void InitAudio() {
  if(FAILED(hr)||!g_audio){OutputDebugStringA("SplitFire360: XAudio2 initialization failed\\n");return;}
  hr=g_audio->CreateMasteringVoice(&g_masterVoice);
  if(FAILED(hr)){OutputDebugStringA("SplitFire360: mastering voice creation failed\\n");return;}
+ hr=g_audio->StartEngine();
+ if(FAILED(hr)){OutputDebugStringA("SplitFire360: XAudio2 StartEngine failed\\n");return;}
  if(!LoadPcmWave("game:\\music.wav",&g_musicData,&g_musicBytes,&g_musicFormat))
   LoadPcmWave("music.wav",&g_musicData,&g_musicBytes,&g_musicFormat);
  if(g_musicData){
