@@ -5,9 +5,6 @@
 #include <string.h>
 #include <stdio.h>
 
-#pragma comment(lib, "xapilib.lib")
-#pragma comment(lib, "d3d9.lib")
-
 // SplitFire 360 - compact, asset-free local multiplayer shooter.
 static IDirect3D9* g_d3d = NULL;
 static IDirect3DDevice9* g_dev = NULL;
