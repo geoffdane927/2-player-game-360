@@ -1,5 +1,6 @@
 #include <xtl.h>
 #include <d3d9.h>
+#include <d3dx9.h>
 #include <math.h>
 #include <string.h>
 #include <stdio.h>
@@ -7,6 +8,54 @@
 // SplitFire 360 - compact, asset-free local multiplayer shooter.
 static IDirect3D9* g_d3d = NULL;
 static IDirect3DDevice9* g_dev = NULL;
+static IDirect3DVertexShader9* g_vertexShader=NULL;
+static IDirect3DPixelShader9* g_pixelShader=NULL;
+static IDirect3DVertexDeclaration9* g_vertexDecl=NULL;
+static const char* g_vsSource =
+ "struct VS_IN { float4 Pos : POSITION; float4 Col : COLOR0; };\n"
+ "struct VS_OUT { float4 Pos : POSITION; float4 Col : TEXCOORD0; };\n"
+ "VS_OUT main(VS_IN i) { VS_OUT o; o.Pos=i.Pos; o.Col=i.Col; return o; }\n";
+static const char* g_psSource =
+ "float4 main(float4 color : TEXCOORD0) : COLOR0 { return color; }\n";
+static HRESULT Init2DRenderer() {
+ ID3DXBuffer* code=NULL;
+ ID3DXBuffer* errors=NULL;
+ HRESULT hr;
+ static const D3DVERTEXELEMENT9 decl[] = {
+  {0,0,D3DDECLTYPE_FLOAT4,D3DDECLMETHOD_DEFAULT,D3DDECLUSAGE_POSITION,0},
+  {0,16,D3DDECLTYPE_FLOAT4,D3DDECLMETHOD_DEFAULT,D3DDECLUSAGE_COLOR,0},
+  D3DDECL_END()
+ };
+ hr=D3DXCompileShader(g_vsSource,(UINT)strlen(g_vsSource),NULL,NULL,"main","vs_2_0",0,&code,&errors,NULL);
+ if(FAILED(hr)) {
+  if(errors) { OutputDebugStringA((const char*)errors->GetBufferPointer()); errors->Release(); }
+  OutputDebugStringA("SplitFire360: vertex shader compilation failed\\n");
+  return hr;
+ }
+ hr=g_dev->CreateVertexShader((const DWORD*)code->GetBufferPointer(),&g_vertexShader);
+ code->Release(); code=NULL;
+ if(FAILED(hr)) { OutputDebugStringA("SplitFire360: CreateVertexShader failed\\n"); return hr; }
+ hr=D3DXCompileShader(g_psSource,(UINT)strlen(g_psSource),NULL,NULL,"main","ps_2_0",0,&code,&errors,NULL);
+ if(FAILED(hr)) {
+  if(errors) { OutputDebugStringA((const char*)errors->GetBufferPointer()); errors->Release(); }
+  OutputDebugStringA("SplitFire360: pixel shader compilation failed\\n");
+  return hr;
+ }
+ hr=g_dev->CreatePixelShader((const DWORD*)code->GetBufferPointer(),&g_pixelShader);
+ code->Release(); code=NULL;
+ if(FAILED(hr)) { OutputDebugStringA("SplitFire360: CreatePixelShader failed\\n"); return hr; }
+ hr=g_dev->CreateVertexDeclaration(decl,&g_vertexDecl);
+ if(FAILED(hr)) { OutputDebugStringA("SplitFire360: CreateVertexDeclaration failed\\n"); return hr; }
+ return S_OK;
+}
+static void Bind2DRenderer() {
+ g_dev->SetVertexShader(g_vertexShader);
+ g_dev->SetPixelShader(g_pixelShader);
+ g_dev->SetVertexDeclaration(g_vertexDecl);
+ g_dev->SetRenderState(D3DRS_VIEWPORTENABLE,FALSE);
+ g_dev->SetRenderState(D3DRS_ZENABLE,FALSE);
+ g_dev->SetRenderState(D3DRS_CULLMODE,D3DCULL_NONE);
+}
 static const int SCREEN_W = 1280, SCREEN_H = 720;
 static const float PI = 3.1415926535f;
 static const int MAP_W = 16, MAP_H = 16;
@@ -71,19 +120,19 @@ static Player g_p[2];
 static Pad g_pad[2];
 static DWORD g_lastTick=0;
 
-struct Vtx { float x,y,z,rhw; DWORD color; };
+struct Vtx { float x,y,z,w; float r,g,b,a; };
 static void Rect(float x,float y,float w,float h,DWORD c) {
  Vtx v[4];
- v[0].x=x;   v[0].y=y;   v[0].z=0; v[0].rhw=1; v[0].color=c;
- v[1].x=x+w; v[1].y=y;   v[1].z=0; v[1].rhw=1; v[1].color=c;
- v[2].x=x;   v[2].y=y+h; v[2].z=0; v[2].rhw=1; v[2].color=c;
- v[3].x=x+w; v[3].y=y+h; v[3].z=0; v[3].rhw=1; v[3].color=c;
- g_dev->SetTexture(0,NULL);
- g_dev->SetVertexShader(NULL);
- g_dev->SetPixelShader(NULL);
- // Xbox 360's D3D9-derived headers omit some desktop FVF aliases.
- // XYZRHW = 0x004, DIFFUSE = 0x040.
- g_dev->SetFVF(0x004 | 0x040);
+ float r=((c>>16)&255)/255.0f;
+ float g=((c>>8)&255)/255.0f;
+ float b=(c&255)/255.0f;
+ float a=((c>>24)&255)/255.0f;
+ int i;
+ for(i=0;i<4;i++) { v[i].z=0.0f; v[i].w=1.0f; v[i].r=r; v[i].g=g; v[i].b=b; v[i].a=a; }
+ v[0].x=x;   v[0].y=y;
+ v[1].x=x+w; v[1].y=y;
+ v[2].x=x;   v[2].y=y+h;
+ v[3].x=x+w; v[3].y=y+h;
  g_dev->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP,2,v,sizeof(Vtx));
 }
 static DWORD Shade(DWORD c,float k) {
@@ -474,6 +523,7 @@ static void UpdateGame() {
 static void Render() {
  g_dev->Clear(0,NULL,D3DCLEAR_TARGET,0xff080d13,1.0f,0);
  if(SUCCEEDED(g_dev->BeginScene())) {
+  Bind2DRenderer();
   if(g_state==STATE_MAIN_MENU)DrawMainMenu();
   else if(g_state==STATE_MAP_SELECT)DrawMapSelect();
   else if(g_state==STATE_MAP_EDITOR)DrawMapEditor();
@@ -500,10 +550,10 @@ static HRESULT InitD3D() {
  pp.PresentationInterval=D3DPRESENT_INTERVAL_ONE;
  HRESULT hr=g_d3d->CreateDevice(0,D3DDEVTYPE_HAL,NULL,D3DCREATE_HARDWARE_VERTEXPROCESSING,&pp,&g_dev);
  if(SUCCEEDED(hr)) {
-  g_dev->SetRenderState(D3DRS_CULLMODE,D3DCULL_NONE);
-  g_dev->SetRenderState(D3DRS_ZENABLE,FALSE);
-  // No fixed-function lighting state is needed for our unlit 2D primitives.
+  hr=Init2DRenderer();
+  if(FAILED(hr)) OutputDebugStringA("SplitFire360: renderer initialization failed\\n");
  }
+ if(FAILED(hr)) OutputDebugStringA("SplitFire360: Direct3D device initialization failed\\n");
  return hr;
 }
 void __cdecl main() {
