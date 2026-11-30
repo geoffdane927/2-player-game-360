@@ -83,6 +83,14 @@ static HRESULT Init2DRenderer() {
  return S_OK;
 }
 static void Bind2DRenderer() {
+ // AvatarRenderer changes the D3D viewport while drawing into its off-screen
+ // target. Always restore the full game viewport before issuing 2D batches.
+ D3DVIEWPORT9 viewport;
+ viewport.X=0; viewport.Y=0;
+ viewport.Width=1280; viewport.Height=720;
+ viewport.MinZ=0.0f; viewport.MaxZ=1.0f;
+ g_dev->SetViewport(&viewport);
+ g_dev->SetRenderState(D3DRS_SCISSORTESTENABLE,FALSE);
  g_dev->SetVertexShader(g_vertexShader);
  g_dev->SetPixelShader(g_pixelShader);
  g_dev->SetVertexDeclaration(g_vertexDecl);
@@ -579,6 +587,12 @@ static void DrawAvatarModel(Player* viewer,Player* target,int targetIndex,float 
   hr=g_dev->SetRenderTarget(0,g_avatarRenderSurface);
   if(SUCCEEDED(hr))hr=g_dev->SetDepthStencilSurface(g_avatarDepthSurface);
   if(SUCCEEDED(hr)) {
+   D3DVIEWPORT9 avatarViewport;
+   avatarViewport.X=0; avatarViewport.Y=0;
+   avatarViewport.Width=AVATAR_TARGET_SIZE; avatarViewport.Height=AVATAR_TARGET_SIZE;
+   avatarViewport.MinZ=0.0f; avatarViewport.MaxZ=1.0f;
+   g_dev->SetViewport(&avatarViewport);
+   g_dev->SetRenderState(D3DRS_SCISSORTESTENABLE,FALSE);
    g_dev->BeginTiling(0,1,&tile,&clearColor,1,0);
    {
     float towardViewer=atan2f(viewer->y-target->y,viewer->x-target->x);
@@ -589,7 +603,11 @@ static void DrawAvatarModel(Player* viewer,Player* target,int targetIndex,float 
                                XMVectorSet(0.0f,0.0f,-1.0f,0.0f),
                                XMVectorSet(0.0f,1.0f,0.0f,0.0f));
    projectionMatrix=XMMatrixPerspectiveFovRH(XM_PI/4.0f,1.0f,0.01f,20.0f);
-   g_avatarRenderer[targetIndex]->Render(g_dev,modelMatrix,viewMatrix,projectionMatrix);
+   if(g_avatarRenderer[targetIndex]->GetStatus()==S_OK) {
+    g_avatarRenderer[targetIndex]->Render(g_dev,modelMatrix,viewMatrix,projectionMatrix);
+   } else {
+    OutputDebugStringA("SplitFire360: avatar renderer is still loading\n");
+   }
    g_dev->EndTiling(0,NULL,g_avatarTexture,NULL,1,0,NULL);
   }
   if(oldTarget)g_dev->SetRenderTarget(0,oldTarget);
