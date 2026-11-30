@@ -137,8 +137,14 @@ static DWORD g_rng=0x51f15e3d;
 static Projectile g_projectiles[64];
 
 struct Vtx { float x,y,z,w; float r,g,b,a; float u,v; };
-static Vtx g_texVerts[90000];
+// Keep DrawPrimitiveUP batches small. The Mode 7 floor/ceiling can cover
+// almost the entire split-screen view; submitting ~86k vertices in one UP
+// call is unnecessarily risky on the Xbox 360 D3D9 driver.
+static const int TEX_BATCH_CAPACITY=12000;
+static Vtx g_texVerts[TEX_BATCH_CAPACITY];
 static int g_texVertCount=0;
+static IDirect3DTexture9* g_batchTexture=NULL;
+static void FlushTextureBatch(IDirect3DTexture9* texture);
 static void Rect(float x,float y,float w,float h,DWORD c) {
  Vtx v[4];
  float r=((c>>16)&255)/255.0f;
@@ -330,7 +336,8 @@ static void Draw2D(Player* p,int enemyIndex,float offset,float w,float h) {
  }
 }
 static void AddTexturedQuad4(float x0,float y0,float x1,float y1,float u00,float v00,float u10,float v10,float u01,float v01,float u11,float v11,DWORD color) {
- if(g_texVertCount+6>90000)return;
+ if(g_texVertCount+6>TEX_BATCH_CAPACITY)FlushTextureBatch(g_batchTexture);
+ if(!g_batchTexture)return;
  float r=((color>>16)&255)/255.0f,g=((color>>8)&255)/255.0f,b=(color&255)/255.0f;
  Vtx a={x0,y0,0,1,r,g,b,1,u00,v00};
  Vtx c={x1,y0,0,1,r,g,b,1,u10,v10};
@@ -370,6 +377,7 @@ static void DrawMode7FloorCeiling(Player* p,float offset,float w,float h,float h
  int x,y;
  const float xs=8.0f,ys=4.0f;
  g_texVertCount=0;
+ g_batchTexture=g_floorTexture;
  for(y=0;y+ys<horizon;y+=(int)ys) {
   for(x=0;x<(int)w;x+=(int)xs) {
    float u00,v00,u10,v10,u01,v01,u11,v11;
@@ -398,6 +406,7 @@ static void DrawMode7FloorCeiling(Player* p,float offset,float w,float h,float h
 static void DrawTexturedWalls(Player* p,float offset,float w,float h,float horizon) {
  int col,side;
  g_texVertCount=0;
+ g_batchTexture=g_wallTexture;
  for(col=0;col<(int)w;col+=4) {
   float camera=((float)col/w-0.5f)*1.12f;
   float ray=p->angle+atanf(camera);
