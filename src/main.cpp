@@ -200,7 +200,7 @@ static void InitGame() {
   g_p[i].damageMult=1.0f; g_p[i].moveMult=1.0f; g_p[i].fireMult=1.0f; g_p[i].maxHp=100;
   ResetPlayer(i);
  }
- g_state=STATE_MAIN_MENU; g_menuChoice=0; g_mapChoice=0;
+ g_state=STATE_MAIN_MENU; g_menuChoice=0; g_mapChoice=0; g_rng=GetTickCount()^0x51f15e3d;
  ResetCustomMap(); LoadMap(0);
 }
 static int Pressed(int n, WORD mask) {
@@ -230,9 +230,9 @@ static void CycleWeapon(Player* p,int dir) {
 static int WeaponMag(int w) { return 5; }
 static DWORD WeaponDelay(int w) { return (DWORD)(420.0f); }
 static void StartReload(Player* p,DWORD now) {
- if(!p->reloading && p->ammo<WeaponMag(p->weapon) && p->reserve>0) {
+ if(!p->reloading && p->ammo<WeaponMag(p->weapon)+p->magBonus && p->reserve>0) {
   p->reloading=1;
-  p->reloadAt=now+(p->rapidReload?650:1100);
+  p->reloadAt=now+(p->rapidReload?0:1100);
  }
 }
 static void UpdateReload(Player* p,DWORD now) {
@@ -356,7 +356,7 @@ static void Shoot(int n,DWORD now) {
  if(p->wobblyAim)aim=NormAngle(aim+sinf((float)now*0.012f+(float)(p-&g_p[0])*2.3f)*0.523599f);
  float diff=fabsf(NormAngle(target-aim));
  float wall=RayDistance(p->x,p->y,aim,NULL);
- int hit=(dist<wall && diff<0.10f);
+ int hit=(dist<wall && diff<(p->homing?0.32f:0.10f));
  if(p->piercing && diff<0.10f)hit=1;
  if(hit) {
   int damage=(int)(20.0f*p->damageMult);
@@ -366,7 +366,7 @@ static void Shoot(int n,DWORD now) {
   if(p->vampire) { p->hp+=damage/5;if(p->hp>p->maxHp)p->hp=p->maxHp; }
   if(p->freezeShot)enemy->freeze=90;
   if(p->knockback) { enemy->x+=cosf(target)*0.35f;enemy->y+=sinf(target)*0.35f; }
-  if(p->scavenger)p->ammo=WeaponMag(p->weapon)+p->magBonus;
+  if(p->scavenger && !enemy->alive)p->ammo=WeaponMag(p->weapon)+p->magBonus;
  }
  if(p->mineLayer || p->explosive) {
   int i; float place=dist<5.0f?dist:5.0f;
@@ -430,7 +430,8 @@ static void UpdateMines(DWORD now) {
  for(i=0;i<24;i++)if(g_mines[i].active) {
   for(n=0;n<2;n++)if(n!=g_mines[i].owner && g_p[n].alive) {
    float dx=g_p[n].x-g_mines[i].x,dy=g_p[n].y-g_mines[i].y;
-   if(sqrtf(dx*dx+dy*dy)<0.58f) {
+   float triggerRadius=g_p[g_mines[i].owner].explosive?0.95f:0.58f;
+   if(sqrtf(dx*dx+dy*dy)<triggerRadius && (DWORD)(now-g_mines[i].born)>450) {
     int damage=g_mines[i].damage;
     if(g_p[g_mines[i].owner].explosive)damage=(int)(damage*1.8f);
     Damage(&g_p[n],damage,now);g_mines[i].active=0;break;
@@ -465,7 +466,7 @@ static void Draw2D(Player* p,int enemyIndex,float offset,float w,float h) {
   Player* enemy=&g_p[enemyIndex];
   float aim=AimAngle(p,GetTickCount());
   float dx=cosf(aim),dy=sinf(aim);
-  float wallDist=RayDistance(p->x,p->y,p->angle,NULL);
+  float wallDist=RayDistance(p->x,p->y,aim,NULL);
   float endDist=wallDist;
   float ex=enemy->x-p->x,ey=enemy->y-p->y;
   float along=ex*dx+ey*dy;
@@ -518,7 +519,7 @@ static void DrawRaycast(Player* p,int enemyIndex,float offset,float w,float h) {
   }
  }
  // Crosshair
- float crossX=offset+w*0.5f+(AimAngle(p,GetTickCount())-p->angle)*w/1.12f;
+ float crossX=offset+w*0.5f+NormAngle(AimAngle(p,GetTickCount())-p->angle)*w/1.12f;
  Rect(crossX-9,horizon-1,18,2,0xffffffff);
  Rect(crossX-1,horizon-9,2,18,0xffffffff);
  // Weapon silhouette
@@ -564,7 +565,9 @@ static void DrawDraftPanel(Player* p,float offset,float w) {
 }
 static void DrawHealth(Player* p,float offset,float w) {
  Rect(offset+14,12,w-28,10,0xff343c45);
- Rect(offset+14,12,(w-28)*(p->hp/100.0f),10,p->hp>35?0xff38c878:0xffe34c4c);
+ float healthRatio=p->hp/(float)(p->maxHp>0?p->maxHp:100);
+ if(healthRatio>1.0f)healthRatio=1.0f;
+ Rect(offset+14,12,(w-28)*healthRatio,10,p->hp>35?0xff38c878:0xffe34c4c);
  Rect(offset+14,27,(w-28)*(p->ammo/(float)(WeaponMag(p->weapon)+p->magBonus)),5,0xffe5c15c);
  DrawString("PISTOL",offset+14,42,2.0f,0xffffffff);
  {
@@ -580,7 +583,7 @@ static void DrawMenuPanel(int n,float offset,float w,float h) {
  Rect(offset+30,35,w-60,h-70,0xff1d2a36);
  Rect(offset+30,35,w-60,8,accent);
  DrawString(n==0?"PLAYER 1":"PLAYER 2",offset+65,65,5.0f,0xffffffff);
- DrawString("CHOOSE WEAPON",offset+65,105,3.0f,0xffd5e0e8);
+ DrawString("STARTER LOADOUT",offset+65,105,3.0f,0xffd5e0e8);
  // Three weapon cards
  Rect(offset+60,170,w-120,100,accent);
  DrawString("STARTER PISTOL",offset+90,195,5.0f,0xffffffff);
