@@ -7,6 +7,7 @@
 #include <xaudio2.h>
 #include <xavatar.h>
 #include <xgraphics.h>
+#include <xnamath.h>
 #include "textures.h"
 
 // SplitFire 360 - compact, asset-free local multiplayer shooter.
@@ -28,7 +29,8 @@ static IDirect3DTexture9* g_floorTexture=NULL;
 static IDirect3DVertexDeclaration9* g_vertexDecl=NULL;
 static IDirect3DSurface9* g_avatarRenderSurface=NULL;
 static IDirect3DSurface9* g_avatarDepthSurface=NULL;
-static IDirect3DTexture9* g_avatarTexture=NULL;
+static IDirect3DTexture9* g_avatarTexture[2]={NULL,NULL};
+static int g_avatarTextureReady[2]={0,0};
 static LPXAVATARRENDERER g_avatarRenderer[2]={NULL,NULL};
 static XAVATAR_METADATA g_avatarMetadata[2];
 static int g_avatarSystemInitialized=0;
@@ -424,8 +426,8 @@ static void FlushTextureBatch(IDirect3DTexture9* texture) {
  if(g_texVertCount<=0)return;
  g_dev->SetPixelShader(g_texturePixelShader);
  g_dev->SetTexture(0,texture);
- g_dev->SetSamplerState(0,D3DSAMP_ADDRESSU,texture==g_avatarTexture?D3DTADDRESS_CLAMP:D3DTADDRESS_WRAP);
- g_dev->SetSamplerState(0,D3DSAMP_ADDRESSV,texture==g_avatarTexture?D3DTADDRESS_CLAMP:D3DTADDRESS_WRAP);
+ g_dev->SetSamplerState(0,D3DSAMP_ADDRESSU,(texture==g_avatarTexture[0]||texture==g_avatarTexture[1])?D3DTADDRESS_CLAMP:D3DTADDRESS_WRAP);
+ g_dev->SetSamplerState(0,D3DSAMP_ADDRESSV,(texture==g_avatarTexture[0]||texture==g_avatarTexture[1])?D3DTADDRESS_CLAMP:D3DTADDRESS_WRAP);
  g_dev->SetSamplerState(0,D3DSAMP_MINFILTER,D3DTEXF_LINEAR);
  g_dev->SetSamplerState(0,D3DSAMP_MAGFILTER,D3DTEXF_LINEAR);
  g_dev->SetSamplerState(0,D3DSAMP_MIPFILTER,D3DTEXF_LINEAR);
@@ -566,8 +568,61 @@ static void UpdateAvatarRenderers(float dt) {
     else OutputDebugStringA(i==0?"SplitFire360: P1 Xbox avatar loading\n":"SplitFire360: P2 Xbox avatar loading\n");
    } else OutputDebugStringA(i==0?"SplitFire360: P1 avatar metadata unavailable\n":"SplitFire360: P2 avatar metadata unavailable\n");
   }
-  if(g_avatarRenderer[i])g_avatarRenderer[i]->Update(dt);
+  if(g_avatarRenderer[i]) {
+   HRESULT updateHr=g_avatarRenderer[i]->Update(dt*1000.0f);
+   if(FAILED(updateHr))OutputDebugStringA(i==0?"SplitFire360: P1 avatar update failed\\n":"SplitFire360: P2 avatar update failed\\n");
+  }
  }
+}
+static void RenderAvatarTextures(void) {
+ if(!g_avatarRenderSurface||!g_avatarDepthSurface||!g_avatarTexture[0]||!g_avatarTexture[1])return;
+ IDirect3DSurface9* originalTarget=NULL;
+ IDirect3DSurface9* originalDepth=NULL;
+ HRESULT targetHr=g_dev->GetRenderTarget(0,&originalTarget);
+ if(FAILED(targetHr)||!originalTarget)return;
+ g_dev->GetDepthStencilSurface(&originalDepth);
+ D3DVIEWPORT9 oldViewport;
+ ZeroMemory(&oldViewport,sizeof(oldViewport));
+ g_dev->GetViewport(&oldViewport);
+ const D3DRECT tiles[2]={{0,0,512,256},{0,256,512,512}};
+ const D3DVECTOR4 clearColor={0.0f,0.0f,0.0f,0.0f};
+ XMVECTOR eye=XMVectorSet(0.0f,0.75f,1.1f,0.0f);
+ XMVECTOR look=XMVectorSet(0.0f,0.0f,-1.0f,0.0f);
+ XMVECTOR up=XMVectorSet(0.0f,1.0f,0.0f,0.0f);
+ XMMATRIX view=XMMatrixLookToRH(eye,look,up);
+ XMMATRIX projection=XMMatrixPerspectiveFovRH(PI/4.0f,1.0f,0.01f,20.0f);
+ D3DVIEWPORT9 avatarViewport;
+ avatarViewport.X=0;avatarViewport.Y=0;avatarViewport.Width=512;avatarViewport.Height=256;
+ avatarViewport.MinZ=0.0f;avatarViewport.MaxZ=1.0f;
+ for(int i=0;i<2;i++) {
+  if(!g_avatarRenderer[i])continue;
+  HRESULT status=g_avatarRenderer[i]->GetStatus();
+  if(FAILED(status))continue;
+  Player* viewer=&g_p[1-i];
+  Player* target=&g_p[i];
+  float towardViewer=atan2f(viewer->y-target->y,viewer->x-target->x);
+  float yaw=NormAngle(target->angle-towardViewer);
+  XMMATRIX scale=XMMatrixScaling(1.0f,1.0f,1.0f);
+  XMMATRIX rotation=XMMatrixRotationY(yaw);
+  XMMATRIX translation=XMMatrixTranslation(0.0f,0.0f,-2.85f);
+  XMMATRIX world=XMMatrixMultiply(XMMatrixMultiply(rotation,scale),translation);
+  if(FAILED(g_dev->SetRenderTarget(0,g_avatarRenderSurface)))continue;
+  g_dev->SetDepthStencilSurface(g_avatarDepthSurface);
+  g_dev->SetViewport(&avatarViewport);
+  g_dev->SetRenderState(D3DRS_COLORWRITEENABLE,D3DCOLORWRITEENABLE_ALL);
+  HRESULT tileHr=g_dev->BeginTiling(0,2,tiles,&clearColor,1,0);
+  if(SUCCEEDED(tileHr)) {
+   HRESULT renderHr=g_avatarRenderer[i]->Render(g_dev,world,view,projection);
+   if(FAILED(renderHr))OutputDebugStringA(i==0?"SplitFire360: P1 avatar render failed\\n":"SplitFire360: P2 avatar render failed\\n");
+   HRESULT resolveHr=g_dev->EndTiling(0,NULL,g_avatarTexture[i],NULL,1,0,NULL);
+   if(SUCCEEDED(resolveHr))g_avatarTextureReady[i]=1;
+  } else OutputDebugStringA("SplitFire360: avatar BeginTiling failed\\n");
+  g_dev->SetRenderTarget(0,originalTarget);
+  g_dev->SetDepthStencilSurface(originalDepth);
+  g_dev->SetViewport(&oldViewport);
+ }
+ if(originalDepth)originalDepth->Release();
+ originalTarget->Release();
 }
 static void DrawAvatarModel(Player* viewer,Player* target,int targetIndex,float offset,float w,float h,float horizon) {
  float dx=target->x-viewer->x,dy=target->y-viewer->y;
@@ -576,10 +631,30 @@ static void DrawAvatarModel(Player* viewer,Player* target,int targetIndex,float 
  if(distance<0.18f||fabsf(relative)>=0.72f)return;
  if(distance>=RayDistance(viewer->x,viewer->y,angle,NULL))return;
 
- // Safe software billboard while the native Avatar Renderer tiling/resolve
- // path is being integrated. Do not call BeginTiling/EndTiling from the
- // middle of the game's backbuffer render: that path requires the XDK
- // sample's full-frame resolve texture and custom Swap presentation.
+ // Draw the native Xbox Avatar Renderer output. The avatar is rendered once
+ // per frame into its own transparent 512x512 texture by RenderAvatarTextures.
+ if(g_avatarTextureReady[targetIndex]&&g_avatarTexture[targetIndex]) {
+  float screenX=offset+w*0.5f+(relative/1.12f)*w;
+  float spriteH=(h*0.72f*1.35f)/distance;
+  float spriteW=spriteH*0.62f;
+  if(spriteH>h*0.9f){spriteH=h*0.9f;spriteW=spriteH*0.62f;}
+  float top=horizon-spriteH*0.52f;
+  float bottom=horizon+spriteH*0.48f;
+  if(spriteW<5.0f||bottom<0.0f||top>h)return;
+  FlushColorBatch();
+  FlushTextureBatch(g_batchTexture);
+  g_batchTexture=g_avatarTexture[targetIndex];
+  g_dev->SetRenderState(D3DRS_ALPHABLENDENABLE,TRUE);
+  g_dev->SetRenderState(D3DRS_SRCBLEND,D3DBLEND_SRCALPHA);
+  g_dev->SetRenderState(D3DRS_DESTBLEND,D3DBLEND_INVSRCALPHA);
+  AddTexturedQuad(screenX-spriteW*0.5f,top,screenX+spriteW*0.5f,bottom,0.0f,0.0f,1.0f,1.0f,0xffffffff);
+  FlushTextureBatch(g_avatarTexture[targetIndex]);
+  g_dev->SetRenderState(D3DRS_ALPHABLENDENABLE,FALSE);
+  g_dev->SetTexture(0,NULL);
+  g_dev->SetPixelShader(g_pixelShader);
+  return;
+ }
+ // Keep a visible fallback until the local avatar has finished loading.
  float screenX=offset+w*0.5f+(relative/1.12f)*w;
  float spriteH=(h*0.72f*1.35f)/distance;
  float spriteW=spriteH*0.48f;
@@ -879,8 +954,21 @@ static HRESULT InitD3D() {
  pp.PresentationInterval=D3DPRESENT_INTERVAL_ONE;
  HRESULT hr=g_d3d->CreateDevice(0,D3DDEVTYPE_HAL,NULL,D3DCREATE_HARDWARE_VERTEXPROCESSING,&pp,&g_dev);
  if(SUCCEEDED(hr)) {
-  // Native Avatar Renderer resources are deliberately not bound to the game's
-  // backbuffer until its official tiled resolve/presentation path is integrated.
+  // Native XDK avatar target path used by Freestyle Dash: 512x256 4x-MSAA
+  // EDRAM surface, two 256px tiles, and one 512x512 resolve texture per user.
+  D3DSURFACE_PARAMETERS avatarParams={0};
+  HRESULT avatarHr=g_dev->CreateRenderTarget(512,256,D3DFMT_X8R8G8B8,D3DMULTISAMPLE_4_SAMPLES,0,0,&g_avatarRenderSurface,&avatarParams);
+  if(SUCCEEDED(avatarHr)) {
+   avatarParams.Base=g_avatarRenderSurface->Size/GPU_EDRAM_TILE_SIZE;
+   avatarParams.HierarchicalZBase=0;
+   avatarHr=g_dev->CreateDepthStencilSurface(512,256,D3DFMT_D24S8,D3DMULTISAMPLE_4_SAMPLES,0,0,&g_avatarDepthSurface,&avatarParams);
+  }
+  if(SUCCEEDED(avatarHr)) {
+   avatarHr=g_dev->CreateTexture(512,512,1,0,D3DFMT_A8R8G8B8,D3DPOOL_DEFAULT,&g_avatarTexture[0],NULL);
+   if(SUCCEEDED(avatarHr))avatarHr=g_dev->CreateTexture(512,512,1,0,D3DFMT_A8R8G8B8,D3DPOOL_DEFAULT,&g_avatarTexture[1],NULL);
+  }
+  if(FAILED(avatarHr))OutputDebugStringA("SplitFire360: native avatar render targets unavailable\\n");
+  else OutputDebugStringA("SplitFire360: native avatar render targets ready\\n");
   hr=Init2DRenderer();
   if(FAILED(hr)) OutputDebugStringA("SplitFire360: renderer initialization failed\n");
   else { HRESULT textureHr=InitTextures(); if(FAILED(textureHr))OutputDebugStringA("SplitFire360: one or more textures unavailable; raycast fallback enabled\\n"); }
@@ -892,5 +980,5 @@ void __cdecl main() {
  if(FAILED(InitD3D()))return;
  InitAudio();
  InitGame();
- while(1) { UpdateGame(); Render(); }
+ while(1) { UpdateGame(); RenderAvatarTextures(); Render(); }
 }
