@@ -575,7 +575,7 @@ static void UpdateAvatarRenderers(float dt) {
    } else OutputDebugStringA(i==0?"SplitFire360: P1 avatar metadata unavailable\n":"SplitFire360: P2 avatar metadata unavailable\n");
   }
   if(g_avatarRenderer[i]) {
-   HRESULT updateHr=g_avatarRenderer[i]->Update(dt);
+   HRESULT updateHr=g_avatarRenderer[i]->Update(dt*1000.0f);
    if(FAILED(updateHr))OutputDebugStringA(i==0?"SplitFire360: P1 avatar update failed\\n":"SplitFire360: P2 avatar update failed\\n");
   }
  }
@@ -603,7 +603,11 @@ static void RenderAvatarTextures(void) {
  for(int i=0;i<2;i++) {
   if(!g_avatarRenderer[i])continue;
   HRESULT status=g_avatarRenderer[i]->GetStatus();
-  if(FAILED(status))continue;
+  if(status!=S_OK) {
+   if(status!=E_PENDING)OutputDebugStringA(i==0?"SplitFire360: P1 avatar renderer status is an error\\n":"SplitFire360: P2 avatar renderer status is an error\\n");
+   g_avatarTextureReady[i]=0;
+   continue;
+  }
   Player* viewer=&g_p[1-i];
   Player* target=&g_p[i];
   float towardViewer=atan2f(viewer->y-target->y,viewer->x-target->x);
@@ -621,7 +625,8 @@ static void RenderAvatarTextures(void) {
    HRESULT renderHr=g_avatarRenderer[i]->Render(g_dev,world,view,projection);
    if(FAILED(renderHr))OutputDebugStringA(i==0?"SplitFire360: P1 avatar render failed\\n":"SplitFire360: P2 avatar render failed\\n");
    HRESULT resolveHr=g_dev->EndTiling(0,NULL,g_avatarTexture[i],NULL,1,0,NULL);
-   if(SUCCEEDED(resolveHr))g_avatarTextureReady[i]=1;
+   if(SUCCEEDED(renderHr)&&SUCCEEDED(resolveHr))g_avatarTextureReady[i]=1;
+   else g_avatarTextureReady[i]=0;
   } else OutputDebugStringA("SplitFire360: avatar BeginTiling failed\\n");
   g_dev->SetRenderTarget(0,originalTarget);
   g_dev->SetDepthStencilSurface(originalDepth);
@@ -966,15 +971,15 @@ static HRESULT InitD3D() {
   // Native XDK avatar target path used by Freestyle Dash: 512x256 4x-MSAA
   // EDRAM surface, two 256px tiles, and one 512x512 resolve texture per user.
   D3DSURFACE_PARAMETERS avatarParams={0};
-  HRESULT avatarHr=g_dev->CreateRenderTarget(512,256,D3DFMT_X8R8G8B8,D3DMULTISAMPLE_4_SAMPLES,0,0,&g_avatarRenderSurface,&avatarParams);
+  HRESULT avatarHr=g_dev->CreateRenderTarget(512,256,D3DFMT_A8R8G8B8,D3DMULTISAMPLE_4_SAMPLES,0,0,&g_avatarRenderSurface,&avatarParams);
   if(SUCCEEDED(avatarHr)) {
    avatarParams.Base=g_avatarRenderSurface->Size/GPU_EDRAM_TILE_SIZE;
    avatarParams.HierarchicalZBase=0;
    avatarHr=g_dev->CreateDepthStencilSurface(512,256,D3DFMT_D24S8,D3DMULTISAMPLE_4_SAMPLES,0,0,&g_avatarDepthSurface,&avatarParams);
   }
   if(SUCCEEDED(avatarHr)) {
-   avatarHr=g_dev->CreateTexture(512,512,1,0,D3DFMT_A8R8G8B8,D3DPOOL_DEFAULT,&g_avatarTexture[0],NULL);
-   if(SUCCEEDED(avatarHr))avatarHr=g_dev->CreateTexture(512,512,1,0,D3DFMT_A8R8G8B8,D3DPOOL_DEFAULT,&g_avatarTexture[1],NULL);
+   avatarHr=g_dev->CreateTexture(512,512,1,0,D3DFMT_LE_A8R8G8B8,D3DPOOL_DEFAULT,&g_avatarTexture[0],NULL);
+   if(SUCCEEDED(avatarHr))avatarHr=g_dev->CreateTexture(512,512,1,0,D3DFMT_LE_A8R8G8B8,D3DPOOL_DEFAULT,&g_avatarTexture[1],NULL);
   }
   if(FAILED(avatarHr))OutputDebugStringA("SplitFire360: native avatar render targets unavailable\\n");
   else OutputDebugStringA("SplitFire360: native avatar render targets ready\\n");
