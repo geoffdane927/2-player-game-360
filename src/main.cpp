@@ -99,6 +99,9 @@ static void Bind2DRenderer() {
  g_dev->SetVertexDeclaration(g_vertexDecl);
  g_dev->SetRenderState(D3DRS_VIEWPORTENABLE,FALSE);
  g_dev->SetRenderState(D3DRS_ZENABLE,FALSE);
+ g_dev->SetRenderState(D3DRS_ALPHABLENDENABLE,FALSE);
+ g_dev->SetRenderState(D3DRS_COLORWRITEENABLE,D3DCOLORWRITEENABLE_ALL);
+ g_dev->SetTexture(0,NULL);
  g_dev->SetRenderState(D3DRS_CULLMODE,D3DCULL_NONE);
 }
 static const int SCREEN_W = 1280, SCREEN_H = 720;
