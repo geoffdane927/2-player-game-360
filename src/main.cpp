@@ -565,7 +565,10 @@ static void UpdateAvatarRenderers(float dt) {
                              XAVATAR_MIPMAP_RECOMMENDED_BUFFER_SIZE,0,
                              &g_avatarRenderer[i]);
     if(FAILED(hr)) { g_avatarRenderer[i]=NULL; OutputDebugStringA("SplitFire360: XAvatarCreateRenderer failed\n"); }
-    else OutputDebugStringA(i==0?"SplitFire360: P1 Xbox avatar loading\n":"SplitFire360: P2 Xbox avatar loading\n");
+    else {
+     g_avatarRenderer[i]->SetLevelOfDetail(XAVATAR_RENDER_LOD_LOW);
+     OutputDebugStringA(i==0?"SplitFire360: P1 Xbox avatar loading\n":"SplitFire360: P2 Xbox avatar loading\n");
+    }
    } else OutputDebugStringA(i==0?"SplitFire360: P1 avatar metadata unavailable\n":"SplitFire360: P2 avatar metadata unavailable\n");
   }
   if(g_avatarRenderer[i]) {
