@@ -569,7 +569,7 @@ static void UpdateAvatarRenderers(float dt) {
    } else OutputDebugStringA(i==0?"SplitFire360: P1 avatar metadata unavailable\n":"SplitFire360: P2 avatar metadata unavailable\n");
   }
   if(g_avatarRenderer[i]) {
-   HRESULT updateHr=g_avatarRenderer[i]->Update(dt*1000.0f);
+   HRESULT updateHr=g_avatarRenderer[i]->Update(dt);
    if(FAILED(updateHr))OutputDebugStringA(i==0?"SplitFire360: P1 avatar update failed\\n":"SplitFire360: P2 avatar update failed\\n");
   }
  }
@@ -850,6 +850,9 @@ static void UpdateGame() {
 static void Render() {
  g_dev->Clear(0,NULL,D3DCLEAR_TARGET,0xff080d13,1.0f,0);
  if(SUCCEEDED(g_dev->BeginScene())) {
+  // AvatarRenderer performs real D3D draw calls, so its tiled prepass must
+  // run inside the active scene before the normal backbuffer batches begin.
+  RenderAvatarTextures();
   Bind2DRenderer();
   if(g_state==STATE_MAIN_MENU)DrawMainMenu();
   else if(g_state==STATE_MAP_SELECT)DrawMapSelect();
@@ -980,5 +983,5 @@ void __cdecl main() {
  if(FAILED(InitD3D()))return;
  InitAudio();
  InitGame();
- while(1) { UpdateGame(); RenderAvatarTextures(); Render(); }
+ while(1) { UpdateGame(); Render(); }
 }
