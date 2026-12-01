@@ -239,7 +239,7 @@ static float NormAngle(float a) {
 static int HitWall(float x,float y) {
  return IsWall((int)floorf(x),(int)floorf(y));
 }
-static void ResetPlayer(int n){Player* p=&g_p[n];p->x=n==0?1.5f:14.5f;p->y=n==0?1.5f:14.5f;p->angle=n==0?0.65f:-2.5f;p->hp=p->maxHp>0?p->maxHp:100;p->alive=1;p->ammo=5;p->reserve=999;p->reloading=0;p->reloadAt=0;p->nextShot=0;p->draftPending=0;p->craftSlot=0;p->lastRegen=GetTickCount();}
+static void ResetPlayer(int n){Player* p=&g_p[n];p->x=n==0?1.5f:14.5f;p->y=3.5f;p->angle=n==0?0.0f:PI;p->hp=p->maxHp>0?p->maxHp:100;p->alive=1;p->ammo=5;p->reserve=999;p->reloading=0;p->reloadAt=0;p->nextShot=0;p->draftPending=0;p->craftSlot=0;p->lastRegen=GetTickCount();}
 static void InitGame(){int i;for(i=0;i<2;i++){ZeroMemory(&g_p[i],sizeof(Player));g_p[i].mode=0;g_p[i].ready=0;g_p[i].damageMult=1;g_p[i].moveMult=1;g_p[i].fireMult=1;g_p[i].maxHp=100;g_p[i].attackType=ELEMENT_FIRE;g_p[i].elementType=ELEMENT_FIRE;g_p[i].wildcardType=WILD_NONE;ResetPlayer(i);}g_state=STATE_MAIN_MENU;g_menuChoice=0;g_mapChoice=0;g_rng=GetTickCount()^0x51f15e3d;ResetCustomMap();LoadMap(0);ZeroMemory(g_projectiles,sizeof(g_projectiles));}
 static void StartNewRun(){int i;for(i=0;i<2;i++){int mode=g_p[i].mode;ZeroMemory(&g_p[i],sizeof(Player));g_p[i].mode=mode;g_p[i].damageMult=1;g_p[i].moveMult=1;g_p[i].fireMult=1;g_p[i].maxHp=100;g_p[i].attackType=ELEMENT_FIRE;g_p[i].elementType=ELEMENT_FIRE;g_p[i].wildcardType=WILD_NONE;ResetPlayer(i);}ZeroMemory(g_projectiles,sizeof(g_projectiles));}
 static int Pressed(int n, WORD mask) {
@@ -300,7 +300,7 @@ static const char* g_wildNames[WILD_COUNT]={"NONE","OVERCHARGE","SPLIT SHOT","HE
 static const char* g_wildDesc[WILD_COUNT]={"No modifier or penalty","20% more damage, but 20% slower shots","Adds two extra projectiles; each deals 60% less damage","30% larger hitbox, but 25% slower and 10% less damage","30% faster firing, but 30% less damage","Passes through one wall tile; 30% less damage","Three-shot fan; each projectile deals 70% less damage","Bounces off one wall once; 20% less damage and 15% slower","Fires a paired shot; 25% less damage and 20% longer cooldown","Adds 2 impact damage; 25% less direct damage and 20% slower shots","20% faster and 15% more damage, but 25% smaller hitbox","25% smaller hitbox and 15% faster, but 20% less damage","Repeats a half-strength delayed echo; 40% less primary damage"};
 static DWORD ElementColor(int e){static const DWORD c[ELEMENT_COUNT]={0xffff7138,0xff42c9f5,0xffb58a58,0xffd9efff,0xffffff45,0xff8be7ff,0xff69d66b,0xffb56bdf};return c[(e+ELEMENT_COUNT)%ELEMENT_COUNT];}
 static const char* CraftName(Player* p){if(p->attackType==ELEMENT_WATER&&p->elementType==ELEMENT_FIRE)return "FIRE BREATH";if(p->attackType==ELEMENT_FIRE&&p->elementType==ELEMENT_WATER)return "WATER BALL";return g_attackNames[p->attackType];}
-static void FinishCraft(Player* p){p->draftPending=0;p->alive=1;p->hp=p->maxHp>0?p->maxHp:100;p->x=p==&g_p[0]?1.5f:14.5f;p->y=p==&g_p[0]?1.5f:14.5f;p->ammo=5;p->reloading=0;p->nextShot=0;p->freeze=0;p->slow=0;p->burn=0;p->root=0;p->shock=0;p->marked=0;}
+static void FinishCraft(Player* p){p->draftPending=0;p->alive=1;p->hp=p->maxHp>0?p->maxHp:100;p->x=p==&g_p[0]?1.5f:14.5f;p->y=3.5f;p->ammo=5;p->reloading=0;p->nextShot=0;p->freeze=0;p->slow=0;p->burn=0;p->root=0;p->shock=0;p->marked=0;}
 static void CraftInput(Player* p,int n){if(Pressed(n,XINPUT_GAMEPAD_DPAD_LEFT))p->craftSlot=(p->craftSlot+2)%3;if(Pressed(n,XINPUT_GAMEPAD_DPAD_RIGHT))p->craftSlot=(p->craftSlot+1)%3;if(Pressed(n,XINPUT_GAMEPAD_DPAD_UP)||Pressed(n,XINPUT_GAMEPAD_DPAD_DOWN)){int d=Pressed(n,XINPUT_GAMEPAD_DPAD_UP)?1:-1;if(p->craftSlot==0)p->attackType=(p->attackType+d+ELEMENT_COUNT)%ELEMENT_COUNT;else if(p->craftSlot==1)p->elementType=(p->elementType+d+ELEMENT_COUNT)%ELEMENT_COUNT;else p->wildcardType=(p->wildcardType+d+WILD_COUNT)%WILD_COUNT;}if(PressA(n))FinishCraft(p);}
 static void Damage(Player* p,int amount,DWORD now){p->hp-=amount;if(p->hp<=0){p->hp=0;p->alive=0;p->draftPending=1;p->craftSlot=0;}}
 static void SpawnProjectile(Player* p,int n,DWORD now,float angle,float speed,float radius,int damage,int element,int attack,int life,int wildcard){int i;for(i=0;i<64;i++)if(!g_projectiles[i].active){Projectile* q=&g_projectiles[i];q->x=p->x+cosf(angle)*.28f;q->y=p->y+sinf(angle)*.28f;q->vx=cosf(angle)*speed;q->vy=sinf(angle)*speed;q->radius=radius;q->damage=damage;q->element=element;q->attack=attack;q->owner=n;q->born=now;q->life=(DWORD)life;q->wildcard=wildcard;q->pierced=0;q->bounces=0;q->echoed=0;q->active=1;break;}}
@@ -842,7 +842,7 @@ static void UpdateGame() {
   if(Pressed(0,XINPUT_GAMEPAD_DPAD_RIGHT) && g_editorX<MAP_W-2)g_editorX++;
   if(Pressed(0,XINPUT_GAMEPAD_DPAD_UP) && g_editorY>1)g_editorY--;
   if(Pressed(0,XINPUT_GAMEPAD_DPAD_DOWN) && g_editorY<MAP_H-2)g_editorY++;
-  if(PressA(0) && !((g_editorX==1 && g_editorY==1) || (g_editorX==14 && g_editorY==14)))g_map[g_editorY][g_editorX]='#';
+  if(PressA(0) && !((g_editorX==1 && g_editorY==3) || (g_editorX==14 && g_editorY==3)))g_map[g_editorY][g_editorX]='#';
   if(PressX(0))g_map[g_editorY][g_editorX]='.';
   if(PressB(0)) { SaveCustomMap(); g_state=STATE_MAP_SELECT; g_mapChoice=3; }
  } else if(g_state==STATE_WEAPON_SELECT) {
